@@ -182,7 +182,10 @@ export interface CreateCloudOrderInput {
 export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Order> {
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified || !fbUser.email) {
-    throw new Error('Please sign in with Google to sync orders to the cloud.');
+    throw new Error('Please sign in with Google to save your order.');
+  }
+  if (input.user.firebaseUid && fbUser.uid !== input.user.firebaseUid) {
+    throw new Error('Your sign-in session changed. Please refresh and sign in with Google again.');
   }
 
   const orderId = makeOrderId();

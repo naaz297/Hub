@@ -95,8 +95,12 @@ export default function App() {
   };
 
   useEffect(() => {
+    let checkedLegacy = false;
     const unsubAuth = onAuthStateChanged(auth, fbUser => {
       if (fbUser && fbUser.email && fbUser.emailVerified) {
+        checkedLegacy = true;
+        // Clear any leftover local-only session so Google cloud sync always wins
+        api('/auth/logout', 'POST').catch(() => {});
         syncFirebaseUserProfile(fbUser)
           .then(cloudUser => {
             setUser(cloudUser);
@@ -104,25 +108,41 @@ export default function App() {
           .catch(err => {
             showMessage(parseGoogleError(err), 'error');
           });
+        return;
       }
-    });
 
-    if (!bootStarted) {
-      bootStarted = true;
-      const parsed = parseAuthLink();
-      if (parsed.kind) {
-        void applyParsedLink(parsed);
-      } else {
-        api<{ accessToken: string; user?: User }>('/auth/refresh', 'POST')
-          .then(async d => {
-            if (!auth.currentUser) {
-              setToken(d.accessToken);
-              setUser(d.user || (await api<User>('/me')));
+      if (!bootStarted) {
+        bootStarted = true;
+        const parsed = parseAuthLink();
+        if (parsed.kind) {
+          void applyParsedLink(parsed);
+          return;
+        }
+      }
+
+      // Do not auto-restore local-only email/password sessions when no backend is active;
+      // only restore verified server sessions after Firebase confirms no Google user.
+      if (!checkedLegacy) {
+        checkedLegacy = true;
+        api<{ mode?: string }>('/config/status')
+          .then(cfg => {
+            if (cfg?.mode === 'standalone') {
+              // Ensure stale local session cannot silently block Google Sign-In
+              api('/auth/logout', 'POST').catch(() => {});
+              return;
             }
+            return api<{ accessToken: string; user?: User }>('/auth/refresh', 'POST')
+              .then(async d => {
+                if (!auth.currentUser) {
+                  setToken(d.accessToken);
+                  setUser(d.user || (await api<User>('/me')));
+                }
+              })
+              .catch(() => {});
           })
           .catch(() => {});
       }
-    }
+    });
 
     const onHashChange = () => {
       const parsed = parseAuthLink();
@@ -163,16 +183,6 @@ export default function App() {
       setGoogleBusy(false);
     }
   }
-
-  const switchView = (next: AuthView, emailOverride?: string) => {
-    setView(next);
-    setShowEmailForm(true);
-    setMsg('');
-    setNeedsVerifyEmail('');
-    setShowPass(false);
-    if (next !== 'reset') setLinkToken('');
-    if (emailOverride !== undefined) setPendingEmail(emailOverride);
-  };
 
   async function resendCode(kind: 'verify' | 'reset', emailValue: string) {
     const email = emailValue.trim();
@@ -321,6 +331,8 @@ export default function App() {
           }
           setToken(null);
           setUser(null);
+          setView('login');
+          setShowEmailForm(false);
           setMsg('');
         }}
       />
@@ -426,42 +438,15 @@ export default function App() {
                 </svg>
                 {googleBusy ? 'Signing in...' : 'Continue with Google'}
               </button>
-              <p className="mb-3 text-center text-xs font-medium text-[#463b3e]">
-                Recommended: syncs your account and orders live across all devices.
+              <p className="text-center text-xs font-medium text-[#463b3e]">
+                Sign in with any Google account. Your profile and orders are saved securely across every device.
               </p>
-
-              {!showEmailForm && view === 'login' && (
-                <button
-                  type="button"
-                  onClick={() => setShowEmailForm(true)}
-                  className="w-full !bg-transparent !py-1.5 text-xs font-semibold !text-[#6e1f35] underline underline-offset-2 hover:!text-[#561729]"
-                >
-                  Use email &amp; password instead
-                </button>
-              )}
-
-              {(showEmailForm || view !== 'login') && (
-                <>
-                  <div className="mb-2.5 flex items-center gap-2 text-[11px] font-medium text-[#6b5c60]">
-                    <span className="h-px flex-1 bg-[#d8c7c2]" />
-                    <span>or with email</span>
-                    <span className="h-px flex-1 bg-[#d8c7c2]" />
-                  </div>
-                  <p className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-medium text-amber-900">
-                    Note: Email/password orders are not synced to the cloud Admin dashboard on static hosting. Please use <b>Continue with Google</b> above.
-                  </p>
-                </>
-              )}
             </>
           )}
 
-          {(showEmailForm || (view !== 'login' && view !== 'register')) && (
+          {showEmailForm && view !== 'login' && view !== 'register' && (
           <form key={view + (linkToken ? '-link' : '')} onSubmit={submit} className="grid gap-3">
-            {view === 'register' && (
-              <input name="fullName" placeholder="Full name" aria-label="Full name" required autoComplete="name" />
-            )}
-
-            {(view === 'login' || view === 'register' || view === 'forgot' || view === 'verify' || (view === 'reset' && !linkToken)) && (
+            {(view === 'forgot' || view === 'verify' || (view === 'reset' && !linkToken)) && (
               <input
                 name="email"
                 type="email"
@@ -488,30 +473,6 @@ export default function App() {
                 required
                 className="text-center font-mono text-lg font-bold tracking-[0.25em]"
               />
-            )}
-
-            {view === 'login' && renderPasswordInput('password', 'Password', 'current-password')}
-            {view === 'register' && (
-              <>
-                {renderPasswordInput('password', 'Password (8+ characters)', 'new-password')}
-                <input
-                  name="confirmPassword"
-                  type={showPass ? 'text' : 'password'}
-                  minLength={8}
-                  autoComplete="new-password"
-                  placeholder="Confirm password"
-                  aria-label="Confirm password"
-                  required
-                />
-                <input name="college" placeholder="College name" aria-label="College name" required />
-                <input
-                  name="phone"
-                  type="tel"
-                  inputMode="numeric"
-                  placeholder="Phone (optional)"
-                  aria-label="Phone (optional)"
-                />
-              </>
             )}
 
             {view === 'reset' && (
@@ -546,23 +507,20 @@ export default function App() {
             </button>
           )}
 
-          {(showEmailForm || view !== 'login') && (
+          {showEmailForm && view !== 'login' && view !== 'register' && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {view !== 'login' && (
-                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('login')}>
-                  Log in
-                </button>
-              )}
-              {view !== 'register' && (
-                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('register')}>
-                  Create account
-                </button>
-              )}
-              {view !== 'forgot' && (
-                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('forgot')}>
-                  Forgot password
-                </button>
-              )}
+              <button
+                type="button"
+                className="min-h-[40px] flex-1 whitespace-nowrap"
+                onClick={() => {
+                  setView('login');
+                  setShowEmailForm(false);
+                  setLinkToken('');
+                  setMsg('');
+                }}
+              >
+                Back to Google sign-in
+              </button>
             </div>
           )}
         </div>

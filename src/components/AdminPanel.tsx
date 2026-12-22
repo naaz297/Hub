@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   MapPin,
   Package,
@@ -16,6 +17,7 @@ import {
   subscribeAdminOrders,
   subscribeAdminUsers,
 } from '../cloudStore';
+import { auth } from '../firebase';
 import type { CloudOrderRecord, CloudUserRecord, OrderStatus, PaymentMethod } from '../types';
 
 const STATUS_OPTIONS: OrderStatus[] = [
@@ -81,15 +83,19 @@ export default function AdminPanel() {
   const [users, setUsers] = useState<CloudUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [ordersError, setOrdersError] = useState('');
+  const [usersError, setUsersError] = useState('');
   const [queryText, setQueryText] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  const error = [ordersError, usersError].filter(Boolean).join(' · ');
+
   const loadAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
-    setError('');
+    setOrdersError('');
+    setUsersError('');
     try {
       const [fetchedOrders, fetchedUsers] = await Promise.all([
         adminFetchOrders(),
@@ -98,7 +104,7 @@ export default function AdminPanel() {
       setOrders(fetchedOrders);
       setUsers(fetchedUsers);
     } catch (err) {
-      setError(parseReadableError(err));
+      setOrdersError(parseReadableError(err));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -107,47 +113,79 @@ export default function AdminPanel() {
 
   useEffect(() => {
     setLoading(true);
-    let ordersReady = false;
-    let usersReady = false;
-    const doneCheck = () => {
-      if (ordersReady && usersReady) setLoading(false);
+    let active = true;
+    let unsubOrders: (() => void) | undefined;
+    let unsubUsers: (() => void) | undefined;
+
+    const cleanupSubs = () => {
+      if (unsubOrders) {
+        unsubOrders();
+        unsubOrders = undefined;
+      }
+      if (unsubUsers) {
+        unsubUsers();
+        unsubUsers = undefined;
+      }
     };
 
-    const unsubOrders = subscribeAdminOrders(
-      data => {
-        setOrders(data);
-        ordersReady = true;
-        doneCheck();
-      },
-      err => {
-        setError(parseReadableError(err));
-        ordersReady = true;
-        doneCheck();
+    const unsubAuth = onAuthStateChanged(auth, fbUser => {
+      cleanupSubs();
+      if (!active) return;
+      if (!fbUser || !fbUser.emailVerified) {
+        setLoading(false);
+        setOrdersError('Please sign in with your verified Google admin account.');
+        return;
       }
-    );
 
-    const unsubUsers = subscribeAdminUsers(
-      data => {
-        setUsers(data);
-        usersReady = true;
-        doneCheck();
-      },
-      err => {
-        setError(parseReadableError(err));
-        usersReady = true;
-        doneCheck();
-      }
-    );
+      let ordersReady = false;
+      let usersReady = false;
+      const doneCheck = () => {
+        if (active && ordersReady && usersReady) setLoading(false);
+      };
+
+      unsubOrders = subscribeAdminOrders(
+        data => {
+          if (!active) return;
+          setOrders(data);
+          setOrdersError('');
+          ordersReady = true;
+          doneCheck();
+        },
+        err => {
+          if (!active) return;
+          setOrdersError(parseReadableError(err));
+          ordersReady = true;
+          doneCheck();
+        }
+      );
+
+      unsubUsers = subscribeAdminUsers(
+        data => {
+          if (!active) return;
+          setUsers(data);
+          setUsersError('');
+          usersReady = true;
+          doneCheck();
+        },
+        err => {
+          if (!active) return;
+          setUsersError(parseReadableError(err));
+          usersReady = true;
+          doneCheck();
+        }
+      );
+    });
 
     return () => {
-      unsubOrders();
-      unsubUsers();
+      active = false;
+      cleanupSubs();
+      unsubAuth();
     };
   }, []);
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setSavingId(orderId);
-    setError('');
+    setOrdersError('');
     try {
       await adminUpdateOrderStatus(orderId, nextStatus);
       setOrders(prev =>
@@ -156,7 +194,7 @@ export default function AdminPanel() {
         )
       );
     } catch (err) {
-      setError(parseReadableError(err));
+      setOrdersError(parseReadableError(err));
     } finally {
       setSavingId(null);
     }
