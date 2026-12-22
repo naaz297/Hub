@@ -14,10 +14,26 @@ function json(statusCode, body, extraHeaders = {}) {
 function getSmtpConfig() {
   const host = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
   const port = Number(process.env.SMTP_PORT || 465);
-  const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASSWORD || '').trim();
-  const from = (process.env.MAIL_FROM || user).trim();
-  return { host, port, user, pass, from, configured: Boolean(user && pass && from) };
+  const user = (
+    process.env.SMTP_USER ||
+    process.env.MAIL_USERNAME ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    ''
+  ).trim();
+  const pass = (
+    process.env.SMTP_PASSWORD ||
+    process.env.SMTP_PASS ||
+    process.env.MAIL_PASSWORD ||
+    process.env.GMAIL_APP_PASSWORD ||
+    ''
+  ).replace(/\s+/g, '');
+  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user).trim();
+  const missing = [];
+  if (!user) missing.push('SMTP_USER');
+  if (!pass) missing.push('SMTP_PASSWORD');
+  if (!from) missing.push('MAIL_FROM');
+  return { host, port, user, pass, from, missing, configured: missing.length === 0 };
 }
 
 function getSigningKey(smtp) {
@@ -96,7 +112,7 @@ async function sendChallengeEmail(event, email, type, ttlMs) {
     return {
       ok: false,
       status: 503,
-      detail: 'Email reset is not configured yet. Please add SMTP_USER, SMTP_PASSWORD, and MAIL_FROM in your site Environment Variables and redeploy.',
+      detail: `Email reset is missing: ${smtp.missing.join(', ')}. Add them in Netlify -> Site configuration -> Environment variables (scope: All/Functions) and trigger a new deploy.`,
     };
   }
 
@@ -211,6 +227,10 @@ export async function handler(event) {
     if (path === '/config/status' && method === 'GET') {
       return json(200, {
         smtpConfigured: smtp.configured,
+        hasUser: Boolean(smtp.user),
+        hasPassword: Boolean(smtp.pass),
+        hasFrom: Boolean(smtp.from),
+        missing: smtp.missing,
         upiId: (process.env.UPI_ID || DEFAULT_UPI_ID).trim(),
         mode: 'standalone',
       });

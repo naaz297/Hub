@@ -112,11 +112,26 @@ function getUpiId(): string {
 function getSmtpConfig() {
   const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
   const port = Number(process.env.SMTP_PORT || 465);
-  const user = process.env.SMTP_USER?.trim() || '';
-  const pass = process.env.SMTP_PASSWORD?.trim() || '';
-  const from = process.env.MAIL_FROM?.trim() || user;
-  const configured = Boolean(user && pass && from);
-  return { host, port, user, pass, from, configured };
+  const user = (
+    process.env.SMTP_USER ||
+    process.env.MAIL_USERNAME ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    ''
+  ).trim();
+  const pass = (
+    process.env.SMTP_PASSWORD ||
+    process.env.SMTP_PASS ||
+    process.env.MAIL_PASSWORD ||
+    process.env.GMAIL_APP_PASSWORD ||
+    ''
+  ).replace(/\s+/g, '');
+  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user).trim();
+  const missing: string[] = [];
+  if (!user) missing.push('SMTP_USER');
+  if (!pass) missing.push('SMTP_PASSWORD');
+  if (!from) missing.push('MAIL_FROM');
+  return { host, port, user, pass, from, missing, configured: missing.length === 0 };
 }
 
 function ensureSafeDataFile(): string {
@@ -185,15 +200,20 @@ function loadDb(): DbState {
     if (!Array.isArray(parsed.users) || !Array.isArray(parsed.products)) {
       return createInitialState();
     }
+    const validDemoIds = new Set(seedProducts.map(p => p.id));
+    const filteredProducts = parsed.products.filter(
+      p => p.seller !== 'Demo data' || validDemoIds.has(p.id)
+    );
+    const validProductIds = new Set(filteredProducts.filter(p => p.active).map(p => p.id));
     return {
       nextUserId: parsed.nextUserId || 2,
-      nextProductId: parsed.nextProductId || 51,
+      nextProductId: Math.max(parsed.nextProductId || 51, 51),
       nextOrderId: parsed.nextOrderId || 1001,
       users: parsed.users,
       tokens: Array.isArray(parsed.tokens) ? parsed.tokens : [],
-      products: parsed.products,
-      carts: Array.isArray(parsed.carts) ? parsed.carts : [],
-      wishlists: Array.isArray(parsed.wishlists) ? parsed.wishlists : [],
+      products: filteredProducts,
+      carts: Array.isArray(parsed.carts) ? parsed.carts.filter(c => validProductIds.has(c.productId)) : [],
+      wishlists: Array.isArray(parsed.wishlists) ? parsed.wishlists.filter(w => validProductIds.has(w.productId)) : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
     };
   } catch (err) {

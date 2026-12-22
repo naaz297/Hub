@@ -78,9 +78,17 @@ function loadState(): LocalState {
     if (!Array.isArray(parsed.products) || !Array.isArray(parsed.users)) {
       return initialState();
     }
+    const validDemoIds = new Set(seedProducts.map(p => p.id));
+    const cleanedProducts = parsed.products.filter(
+      p => p.seller !== 'Demo data' || validDemoIds.has(p.id)
+    );
+    const validIds = new Set(cleanedProducts.filter(p => p.active).map(p => p.id));
     return {
       ...initialState(),
       ...parsed,
+      products: cleanedProducts,
+      carts: Array.isArray(parsed.carts) ? parsed.carts.filter(c => validIds.has(c.productId)) : [],
+      wishlists: Array.isArray(parsed.wishlists) ? parsed.wishlists.filter(w => validIds.has(w.productId)) : [],
     };
   } catch {
     return initialState();
