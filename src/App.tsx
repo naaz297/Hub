@@ -48,7 +48,6 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [showPass, setShowPass] = useState(false);
-  const [showEmailForm, setShowEmailForm] = useState(false);
   const [needsVerifyEmail, setNeedsVerifyEmail] = useState<string>('');
 
   const showMessage = (text: string, tone: 'info' | 'error' | 'success' = 'info') => {
@@ -60,14 +59,12 @@ export default function App() {
     if (!parsed.kind || !parsed.token) return false;
     history.replaceState(null, '', '/');
     if (parsed.kind === 'reset') {
-      setShowEmailForm(true);
       setLinkToken(parsed.token);
       setView('reset');
       showMessage('Enter your new password below.', 'info');
       return true;
     }
     if (parsed.kind === 'verify') {
-      setShowEmailForm(true);
       setBusy(true);
       try {
         const d = await api<{ message?: string; accessToken?: string; user?: User }>(
@@ -120,25 +117,15 @@ export default function App() {
         }
       }
 
-      // Do not auto-restore local-only email/password sessions when no backend is active;
-      // only restore verified server sessions after Firebase confirms no Google user.
+      // Restore previous session after Firebase confirms no Google user is active.
       if (!checkedLegacy) {
         checkedLegacy = true;
-        api<{ mode?: string }>('/config/status')
-          .then(cfg => {
-            if (cfg?.mode === 'standalone') {
-              // Ensure stale local session cannot silently block Google Sign-In
-              api('/auth/logout', 'POST').catch(() => {});
-              return;
+        api<{ accessToken: string; user?: User }>('/auth/refresh', 'POST')
+          .then(async d => {
+            if (!auth.currentUser) {
+              setToken(d.accessToken);
+              setUser(d.user || (await api<User>('/me')));
             }
-            return api<{ accessToken: string; user?: User }>('/auth/refresh', 'POST')
-              .then(async d => {
-                if (!auth.currentUser) {
-                  setToken(d.accessToken);
-                  setUser(d.user || (await api<User>('/me')));
-                }
-              })
-              .catch(() => {});
           })
           .catch(() => {});
       }
@@ -183,6 +170,15 @@ export default function App() {
       setGoogleBusy(false);
     }
   }
+
+  const switchView = (next: AuthView, emailOverride?: string) => {
+    setView(next);
+    setMsg('');
+    setNeedsVerifyEmail('');
+    setShowPass(false);
+    if (next !== 'reset') setLinkToken('');
+    if (emailOverride !== undefined) setPendingEmail(emailOverride);
+  };
 
   async function resendCode(kind: 'verify' | 'reset', emailValue: string) {
     const email = emailValue.trim();
@@ -332,7 +328,6 @@ export default function App() {
           setToken(null);
           setUser(null);
           setView('login');
-          setShowEmailForm(false);
           setMsg('');
         }}
       />
@@ -428,7 +423,7 @@ export default function App() {
                 type="button"
                 disabled={googleBusy || busy}
                 onClick={() => void handleGoogleLogin()}
-                className="mb-2.5 flex min-h-[48px] w-full items-center justify-center gap-2.5 !border !border-[#eadcd8] !bg-white text-sm font-semibold !text-[#2b2628] shadow-sm hover:!bg-[#fdf5f2]"
+                className="mb-3 flex min-h-[46px] w-full items-center justify-center gap-2.5 !border !border-[#eadcd8] !bg-white text-sm font-semibold !text-[#2b2628] shadow-sm hover:!bg-[#fdf5f2]"
               >
                 <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.67-.22-2.46H12v4.65h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.81Z" />
@@ -438,15 +433,20 @@ export default function App() {
                 </svg>
                 {googleBusy ? 'Signing in...' : 'Continue with Google'}
               </button>
-              <p className="text-center text-xs font-medium text-[#463b3e]">
-                Sign in with any Google account. Your profile and orders are saved securely across every device.
-              </p>
+              <div className="mb-3 flex items-center gap-2 text-xs font-medium text-[#6b5c60]">
+                <span className="h-px flex-1 bg-[#d8c7c2]" />
+                <span>or with email</span>
+                <span className="h-px flex-1 bg-[#d8c7c2]" />
+              </div>
             </>
           )}
 
-          {showEmailForm && view !== 'login' && view !== 'register' && (
           <form key={view + (linkToken ? '-link' : '')} onSubmit={submit} className="grid gap-3">
-            {(view === 'forgot' || view === 'verify' || (view === 'reset' && !linkToken)) && (
+            {view === 'register' && (
+              <input name="fullName" placeholder="Full name" aria-label="Full name" required autoComplete="name" />
+            )}
+
+            {(view === 'login' || view === 'register' || view === 'forgot' || view === 'verify' || (view === 'reset' && !linkToken)) && (
               <input
                 name="email"
                 type="email"
@@ -475,6 +475,30 @@ export default function App() {
               />
             )}
 
+            {view === 'login' && renderPasswordInput('password', 'Password', 'current-password')}
+            {view === 'register' && (
+              <>
+                {renderPasswordInput('password', 'Password (8+ characters)', 'new-password')}
+                <input
+                  name="confirmPassword"
+                  type={showPass ? 'text' : 'password'}
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="Confirm password"
+                  aria-label="Confirm password"
+                  required
+                />
+                <input name="college" placeholder="College name" aria-label="College name" required />
+                <input
+                  name="phone"
+                  type="tel"
+                  inputMode="numeric"
+                  placeholder="Phone (optional)"
+                  aria-label="Phone (optional)"
+                />
+              </>
+            )}
+
             {view === 'reset' && (
               <>
                 {renderPasswordInput('password', 'New password (8+ characters)', 'new-password')}
@@ -494,7 +518,6 @@ export default function App() {
               {busy ? 'Please wait...' : submitLabel[view]}
             </button>
           </form>
-          )}
 
           {(view === 'verify' || (view === 'reset' && !linkToken)) && (
             <button
@@ -507,22 +530,23 @@ export default function App() {
             </button>
           )}
 
-          {showEmailForm && view !== 'login' && view !== 'register' && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="min-h-[40px] flex-1 whitespace-nowrap"
-                onClick={() => {
-                  setView('login');
-                  setShowEmailForm(false);
-                  setLinkToken('');
-                  setMsg('');
-                }}
-              >
-                Back to Google sign-in
+          <div className="mt-4 flex flex-wrap gap-2">
+            {view !== 'login' && (
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('login')}>
+                Log in
               </button>
-            </div>
-          )}
+            )}
+            {view !== 'register' && (
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('register')}>
+                Create account
+              </button>
+            )}
+            {view !== 'forgot' && (
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('forgot')}>
+                Forgot password
+              </button>
+            )}
+          </div>
         </div>
         <p className="mt-4 text-sm font-semibold">Made by Naaz Parweeen</p>
       </div>
