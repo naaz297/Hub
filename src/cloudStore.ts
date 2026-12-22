@@ -9,6 +9,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -55,10 +56,24 @@ export function isAdminUser(user: User | null): boolean {
   );
 }
 
-export async function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<User> {
+const pendingProfileSyncs = new Map<string, Promise<User>>();
+
+export function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<User> {
+  const existingPromise = pendingProfileSyncs.get(fbUser.uid);
+  if (existingPromise) return existingPromise;
+
+  const task = runProfileSync(fbUser).finally(() => {
+    pendingProfileSyncs.delete(fbUser.uid);
+  });
+  pendingProfileSyncs.set(fbUser.uid, task);
+  return task;
+}
+
+async function runProfileSync(fbUser: FirebaseUser): Promise<User> {
   const uid = fbUser.uid;
-  const email = (fbUser.email || '').trim().toLowerCase();
-  const fallbackName = (fbUser.displayName || email.split('@')[0] || 'Student').trim().slice(0, 120);
+  const rawEmail = (fbUser.email || '').trim();
+  const emailLower = rawEmail.toLowerCase();
+  const fallbackName = (fbUser.displayName || emailLower.split('@')[0] || 'Student').trim().slice(0, 120);
   const path = `users/${uid}`;
   const ref = doc(db, 'users', uid);
 
@@ -84,10 +99,10 @@ export async function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<Use
         firebaseUid: uid,
         authProvider: 'google',
         fullName,
-        email,
+        email: emailLower,
         college,
         phone,
-        role: email === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
+        role: emailLower === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
         verified: fbUser.emailVerified,
       };
     }
@@ -95,7 +110,7 @@ export async function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<Use
     await setDoc(ref, {
       uid,
       fullName: fallbackName,
-      email,
+      email: rawEmail,
       college: '',
       phone: '',
       role: 'STUDENT',
@@ -112,10 +127,10 @@ export async function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<Use
     firebaseUid: uid,
     authProvider: 'google',
     fullName: fallbackName,
-    email,
+    email: emailLower,
     college,
     phone,
-    role: email === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
+    role: emailLower === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
     verified: fbUser.emailVerified,
   };
 }
@@ -189,7 +204,7 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
       orderNumber: orderId,
       userId: fbUser.uid,
       customerName: input.customerName.trim().slice(0, 120),
-      customerEmail: fbUser.email.trim().toLowerCase().slice(0, 160),
+      customerEmail: fbUser.email.trim().slice(0, 160),
       customerPhone: input.customerPhone.replace(/\D/g, '').slice(0, 15),
       address: input.address.trim().slice(0, 500),
       itemsSummary: input.itemsSummary.trim().slice(0, 800),
@@ -318,4 +333,87 @@ export async function adminUpdateOrderStatus(orderDocId: string, status: OrderSt
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+function mapUserDoc(id: string, x: Record<string, unknown>): CloudUserRecord {
+  return {
+    uid: String(x.uid || id),
+    fullName: String(x.fullName || 'Student'),
+    email: String(x.email || ''),
+    college: String(x.college || ''),
+    phone: String(x.phone || ''),
+    role: String(x.role || 'STUDENT'),
+    authProvider: (x.authProvider === 'password' ? 'password' : 'google') as 'google' | 'password',
+    createdAt: toIso(x.createdAt),
+    lastLoginAt: toIso(x.lastLoginAt),
+  };
+}
+
+function mapOrderDoc(id: string, x: Record<string, unknown>): CloudOrderRecord {
+  return {
+    id,
+    orderNumber: String(x.orderNumber || id),
+    userId: String(x.userId || ''),
+    customerName: String(x.customerName || ''),
+    customerEmail: String(x.customerEmail || ''),
+    customerPhone: String(x.customerPhone || ''),
+    address: String(x.address || ''),
+    itemsSummary: String(x.itemsSummary || ''),
+    lineItems: Array.isArray(x.lineItems) ? (x.lineItems as OrderItem[]) : [],
+    total: Number(x.total) || 0,
+    method: (x.method === 'UPI' || x.method === 'PAYTM' ? x.method : 'COD') as PaymentMethod,
+    utr: typeof x.utr === 'string' ? x.utr : '',
+    upiId: typeof x.upiId === 'string' ? x.upiId : '',
+    status: (x.status || 'PLACED') as OrderStatus,
+    createdAt: toIso(x.createdAt),
+    updatedAt: toIso(x.updatedAt),
+  };
+}
+
+export function subscribeAdminUsers(
+  onData: (users: CloudUserRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'users';
+  const q = query(collection(db, path), limit(200));
+  return onSnapshot(
+    q,
+    snap => {
+      const list = snap.docs
+        .map(d => mapUserDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => new Date(b.lastLoginAt).getTime() - new Date(a.lastLoginAt).getTime());
+      onData(list);
+    },
+    err => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAdminOrders(
+  onData: (orders: CloudOrderRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const path = 'orders';
+  const q = query(collection(db, path), limit(200));
+  return onSnapshot(
+    q,
+    snap => {
+      const list = snap.docs
+        .map(d => mapOrderDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onData(list);
+    },
+    err => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped);
+      }
+    }
+  );
 }

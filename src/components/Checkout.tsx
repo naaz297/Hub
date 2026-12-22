@@ -243,7 +243,14 @@ export function Checkout({
       scrollTo({ top: 0, behavior: 'smooth' });
       await onOrderPlaced(order);
     } catch (e) {
-      fail(e instanceof Error ? e.message : 'Could not place order');
+      let readable = e instanceof Error ? e.message : 'Could not place order';
+      try {
+        const parsed = JSON.parse(readable) as { error?: string };
+        if (parsed?.error) readable = parsed.error;
+      } catch {
+        // Keep plain error
+      }
+      fail(readable);
     } finally {
       setBusy(false);
     }
@@ -372,6 +379,11 @@ export function Checkout({
       </div>
 
       {/* 1 column on mobile/tablet, 2 columns on desktop with sticky summary */}
+      {!user.firebaseUid && (
+        <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 sm:text-sm">
+          Note: You are signed in with a local email/password session. To sync this order to the cloud Admin dashboard across devices, please sign in using <b>Continue with Google</b>.
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:items-start lg:gap-6">
         <div className="grid min-w-0 gap-4">
           {step === 'review' ? (

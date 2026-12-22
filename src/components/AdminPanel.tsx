@@ -13,6 +13,8 @@ import {
   adminFetchOrders,
   adminFetchUsers,
   adminUpdateOrderStatus,
+  subscribeAdminOrders,
+  subscribeAdminUsers,
 } from '../cloudStore';
 import type { CloudOrderRecord, CloudUserRecord, OrderStatus, PaymentMethod } from '../types';
 
@@ -104,8 +106,44 @@ export default function AdminPanel() {
   }, []);
 
   useEffect(() => {
-    void loadAll(false);
-  }, [loadAll]);
+    setLoading(true);
+    let ordersReady = false;
+    let usersReady = false;
+    const doneCheck = () => {
+      if (ordersReady && usersReady) setLoading(false);
+    };
+
+    const unsubOrders = subscribeAdminOrders(
+      data => {
+        setOrders(data);
+        ordersReady = true;
+        doneCheck();
+      },
+      err => {
+        setError(parseReadableError(err));
+        ordersReady = true;
+        doneCheck();
+      }
+    );
+
+    const unsubUsers = subscribeAdminUsers(
+      data => {
+        setUsers(data);
+        usersReady = true;
+        doneCheck();
+      },
+      err => {
+        setError(parseReadableError(err));
+        usersReady = true;
+        doneCheck();
+      }
+    );
+
+    return () => {
+      unsubOrders();
+      unsubUsers();
+    };
+  }, []);
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setSavingId(orderId);

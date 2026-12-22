@@ -422,6 +422,9 @@ export default function App() {
                 </svg>
                 {googleBusy ? 'Signing in...' : 'Continue with Google'}
               </button>
+              <p className="mb-3 text-center text-[11px] font-medium text-[#463b3e]">
+                Use Google sign-in so your profile &amp; orders sync live across devices.
+              </p>
               <div className="mb-3 flex items-center gap-2 text-[11px] font-medium text-[#6b5c60]">
                 <span className="h-px flex-1 bg-[#d8c7c2]" />
                 <span>or with email</span>

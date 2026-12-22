@@ -33,9 +33,13 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == uid;
     }
 
+    function tokenEmailLower() {
+      return request.auth.token.email is string ? request.auth.token.email.lower() : '';
+    }
+
     function isAdmin() {
       return isVerified() && (
-        request.auth.token.email == 'naazparween942@gmail.com' ||
+        tokenEmailLower() == 'naazparween942@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -53,7 +57,7 @@ service cloud.firestore {
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
-        && data.email == request.auth.token.email
+        && data.email.lower() == tokenEmailLower()
         && data.college is string && data.college.size() <= 140
         && data.phone is string && data.phone.size() <= 20
         && data.role == 'STUDENT'
@@ -114,7 +118,7 @@ service cloud.firestore {
 
     // --- Private User Profiles (PII strictly isolated) ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
       allow list: if isAdmin();
 
       allow create: if isValidId(userId)
@@ -127,7 +131,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
-        && incoming().email == existing().email
+        && incoming().email.lower() == existing().email.lower()
         && incoming().createdAt == existing().createdAt
         && incoming().lastLoginAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'college', 'phone', 'lastLoginAt']);
@@ -137,17 +141,15 @@ service cloud.firestore {
 
     // --- Cloud Orders (buyer reads own; verified admin reads all and updates status) ---
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && isVerified()
-        && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(orderId) && (isAdmin() || (isVerified() && existing().userId == request.auth.uid));
 
-      allow list: if isVerified()
-        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isVerified() && existing().userId == request.auth.uid);
 
       allow create: if isValidId(orderId)
         && isVerified()
         && isValidOrder(incoming())
         && incoming().userId == request.auth.uid
-        && incoming().customerEmail == request.auth.token.email
+        && incoming().customerEmail.lower() == tokenEmailLower()
         && isValidInitialOrderStatus(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
