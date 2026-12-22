@@ -1,0 +1,174 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'naazparween942@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'college', 'phone',
+          'role', 'authProvider', 'createdAt', 'lastLoginAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'college', 'phone',
+          'role', 'authProvider', 'createdAt', 'lastLoginAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.email == request.auth.token.email
+        && data.college is string && data.college.size() <= 140
+        && data.phone is string && data.phone.size() <= 20
+        && data.role == 'STUDENT'
+        && (data.authProvider == 'google' || data.authProvider == 'password')
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'userId', 'customerName', 'customerEmail', 'customerPhone',
+          'address', 'itemsSummary', 'lineItems', 'total', 'method',
+          'utr', 'upiId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'userId', 'customerName', 'customerEmail', 'customerPhone',
+          'address', 'itemsSummary', 'lineItems', 'total', 'method',
+          'utr', 'upiId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
+        && data.orderNumber.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId is string && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160
+        && data.customerPhone is string && data.customerPhone.size() >= 10 && data.customerPhone.size() <= 15
+        && data.address is string && data.address.size() >= 8 && data.address.size() <= 500
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 800
+        && data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 25
+        && data.lineItems[0] is map
+        && data.total is number && data.total > 0 && data.total <= 1000000
+        && (data.method == 'COD' || data.method == 'UPI' || data.method == 'PAYTM')
+        && data.utr is string && data.utr.size() <= 12
+        && data.upiId is string && data.upiId.size() <= 80
+        && (
+          data.status == 'PLACED' ||
+          data.status == 'PAYMENT_SUBMITTED' ||
+          data.status == 'CONFIRMED' ||
+          data.status == 'SHIPPED' ||
+          data.status == 'DELIVERED' ||
+          data.status == 'CANCELLED'
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInitialOrderStatus(data) {
+      return (data.method == 'COD' && data.status == 'PLACED' && data.utr == '')
+        || ((data.method == 'UPI' || data.method == 'PAYTM')
+            && data.status == 'PAYMENT_SUBMITTED'
+            && data.utr.matches('^[0-9]{12}$'));
+    }
+
+    // --- Admin Registry (read own marker only; managed via Firebase Console) ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Private User Profiles (PII strictly isolated) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastLoginAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'college', 'phone', 'lastLoginAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Cloud Orders (buyer reads own; verified admin reads all and updates status) ---
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerified()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isVerified()
+        && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(orderId)
+        && isVerified()
+        && isValidOrder(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().customerEmail == request.auth.token.email
+        && isValidInitialOrderStatus(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && isAdmin()
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Connectivity probe ---
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+  }
+}

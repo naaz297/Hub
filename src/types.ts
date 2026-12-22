@@ -1,5 +1,7 @@
 export interface User {
   id: number;
+  firebaseUid?: string;
+  authProvider?: 'google' | 'password';
   fullName: string;
   email: string;
   college: string;
@@ -31,6 +33,14 @@ export interface Product {
 
 export type PaymentMethod = 'COD' | 'UPI' | 'PAYTM';
 
+export type OrderStatus =
+  | 'PLACED'
+  | 'PAYMENT_SUBMITTED'
+  | 'CONFIRMED'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED';
+
 export interface DeliveryAddress {
   fullName: string;
   phone: string;
@@ -51,7 +61,8 @@ export interface OrderItem {
 }
 
 export interface Order {
-  id: number;
+  id: number | string;
+  orderNumber?: string;
   total: number;
   method: PaymentMethod;
   status: string;
@@ -62,4 +73,35 @@ export interface Order {
   items: string;
   lineItems: OrderItem[];
   createdAt: string;
+}
+
+export interface CloudUserRecord {
+  uid: string;
+  fullName: string;
+  email: string;
+  college: string;
+  phone: string;
+  role: string;
+  authProvider: 'google' | 'password';
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface CloudOrderRecord {
+  id: string;
+  orderNumber: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  address: string;
+  itemsSummary: string;
+  lineItems: OrderItem[];
+  total: number;
+  method: PaymentMethod;
+  utr: string;
+  upiId: string;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
 }

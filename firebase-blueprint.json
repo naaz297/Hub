@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private student or admin profile created upon verified sign-in.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified email address."
+        },
+        "college": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "College or university name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Optional contact phone number."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["STUDENT"],
+          "description": "Role field fixed to STUDENT on client writes."
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["google", "password"],
+          "description": "Sign-in method used."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was first created."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent sign-in."
+        }
+      },
+      "required": ["uid", "fullName", "email", "college", "phone", "role", "authProvider", "createdAt", "lastLoginAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order stored in the cloud for buyers and the store admin.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Readable order identifier."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Buyer Firebase Auth UID."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Recipient full name."
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Buyer verified email."
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 15,
+          "description": "Recipient 10-digit mobile number."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500,
+          "description": "Formatted delivery address."
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "Human-readable list of ordered products."
+        },
+        "lineItems": {
+          "type": "array",
+          "description": "Bounded list (max 25) of ordered item objects."
+        },
+        "total": {
+          "type": "number",
+          "description": "Total order value in INR."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["COD", "UPI", "PAYTM"],
+          "description": "Payment method selected by buyer."
+        },
+        "utr": {
+          "type": "string",
+          "maxLength": 12,
+          "description": "12-digit UTR number for UPI/Paytm, or empty string for COD."
+        },
+        "upiId": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Merchant UPI ID used for payment."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PLACED", "PAYMENT_SUBMITTED", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"],
+          "description": "Current order lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was last updated."
+        }
+      },
+      "required": [
+        "orderNumber",
+        "userId",
+        "customerName",
+        "customerEmail",
+        "customerPhone",
+        "address",
+        "itemsSummary",
+        "lineItems",
+        "total",
+        "method",
+        "utr",
+        "upiId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Marker document granting elevated read/manage access to the store owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles readable only by owner or verified admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders readable by buyer or verified admin; status managed by admin."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Protected admin registry."
+    }
+  }
+}

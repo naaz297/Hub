@@ -391,7 +391,7 @@ export async function localApi(
   if (path === '/orders' && method === 'GET') {
     return state.orders
       .filter(o => o.userId === user.id)
-      .sort((a, b) => b.id - a.id);
+      .sort((a, b) => Number(b.id) - Number(a.id));
   }
 
   if (path === '/orders' && method === 'POST') {

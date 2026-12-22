@@ -3,6 +3,7 @@ import {
   Heart,
   LogOut,
   PlusSquare,
+  ShieldCheck,
   ShoppingCart,
   Store,
   User as UserIcon,
@@ -10,8 +11,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '../api';
-import { catalogue, conditions, subsOf } from '../catalogue';
+import { catalogue, conditions, seedProducts, subsOf } from '../catalogue';
+import { isAdminUser, updateCloudProfile } from '../cloudStore';
 import { categoryPhoto, photos } from '../photo';
+import AdminPanel from './AdminPanel';
 import { Checkout, Orders } from './Checkout';
 import ProductDetailModal from './ProductDetailModal';
 import banner from '../assets/banner.jpg';
@@ -22,7 +25,7 @@ const soft = '!border !border-[#eadcd8] !bg-white !text-[#6e1f35] hover:!bg-[#f6
 const off = (p: Product) =>
   p.original && p.original > p.price ? Math.round((1 - p.price / p.original) * 100) : 0;
 
-type Page = 'buy' | 'sell' | 'cart' | 'wish' | 'me' | 'checkout';
+type Page = 'buy' | 'sell' | 'cart' | 'wish' | 'me' | 'admin' | 'checkout';
 
 interface Filters {
   q: string;
@@ -227,12 +230,75 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
   );
 }
 
+interface CloudBagState {
+  cartIds: number[];
+  wishIds: number[];
+  customProducts: Product[];
+}
+
+function loadCloudBag(uid: string): CloudBagState {
+  try {
+    const raw = localStorage.getItem(`campuscart_bag_${uid}`);
+    if (!raw) return { cartIds: [], wishIds: [], customProducts: [] };
+    const parsed = JSON.parse(raw) as Partial<CloudBagState>;
+    return {
+      cartIds: Array.isArray(parsed.cartIds) ? parsed.cartIds : [],
+      wishIds: Array.isArray(parsed.wishIds) ? parsed.wishIds : [],
+      customProducts: Array.isArray(parsed.customProducts) ? parsed.customProducts : [],
+    };
+  } catch {
+    return { cartIds: [], wishIds: [], customProducts: [] };
+  }
+}
+
+function saveCloudBag(uid: string, bag: CloudBagState) {
+  try {
+    localStorage.setItem(`campuscart_bag_${uid}`, JSON.stringify(bag));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildCloudProducts(bag: CloudBagState): Product[] {
+  const cartSet = new Set(bag.cartIds);
+  const wishSet = new Set(bag.wishIds);
+  const base: Product[] = seedProducts.map(p => ({
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    category: p.category,
+    sub: p.sub,
+    price: p.price,
+    original: p.original,
+    condition: p.condition,
+    quantity: p.quantity,
+    college: p.college,
+    contact: null,
+    seller: p.seller,
+    images: [],
+    sold: false,
+    mine: false,
+    inCart: cartSet.has(p.id),
+    wished: wishSet.has(p.id),
+    popular: (p.id * 7) % 13,
+  }));
+  const custom: Product[] = bag.customProducts.map(p => ({
+    ...p,
+    mine: true,
+    inCart: cartSet.has(p.id),
+    wished: wishSet.has(p.id),
+  }));
+  return [...custom, ...base].sort((a, b) => b.id - a.id);
+}
+
 interface ShopProps {
   user: User;
+  onUserChange?: (u: User) => void;
   logout: () => Promise<void>;
 }
 
-export default function Shop({ user, logout }: ShopProps) {
+export default function Shop({ user, onUserChange, logout }: ShopProps) {
+  const showAdmin = isAdminUser(user);
   const [page, setPage] = useState<Page>('buy');
   const [items, setItems] = useState<Product[]>([]);
   const [f, setF] = useState<Filters>(none);
@@ -242,14 +308,61 @@ export default function Shop({ user, logout }: ShopProps) {
   const [buyId, setBuyId] = useState<number | null>(null);
   const [buyQuantities, setBuyQuantities] = useState<Record<number, number>>({});
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const [profileName, setProfileName] = useState(user.fullName);
+  const [profileCollege, setProfileCollege] = useState(user.college || '');
+  const [profilePhone, setProfilePhone] = useState(user.phone || '');
+  const [profileSaving, setProfileSaving] = useState(false);
 
   useEffect(() => {
+    setProfileName(user.fullName);
+    setProfileCollege(user.college || '');
+    setProfilePhone(user.phone || '');
+  }, [user.fullName, user.college, user.phone]);
+
+  useEffect(() => {
+    if (user.firebaseUid) {
+      setItems(buildCloudProducts(loadCloudBag(user.firebaseUid)));
+      return;
+    }
     api<Product[]>('/products')
       .then(setItems)
       .catch(e => setMsg(e instanceof Error ? e.message : 'Failed to load products'));
-  }, []);
+  }, [user.firebaseUid]);
 
   const act = async (path: string, method: string, body?: unknown) => {
+    if (user.firebaseUid) {
+      const bag = loadCloudBag(user.firebaseUid);
+      const saveMatch = path.match(/^\/(cart|wish)\/(\d+)$/);
+      const prodMatch = path.match(/^\/products\/(\d+)$/);
+      if (saveMatch) {
+        const id = Number(saveMatch[2]);
+        if (saveMatch[1] === 'cart') {
+          bag.cartIds = bag.cartIds.filter(x => x !== id);
+          if (method === 'POST') bag.cartIds.push(id);
+        } else {
+          bag.wishIds = bag.wishIds.filter(x => x !== id);
+          if (method === 'POST') bag.wishIds.push(id);
+        }
+      } else if (prodMatch) {
+        const id = Number(prodMatch[1]);
+        const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+        if (method === 'DELETE') {
+          bag.customProducts = bag.customProducts.filter(x => x.id !== id);
+        } else if (method === 'PUT') {
+          bag.customProducts = bag.customProducts.map(x =>
+            x.id === id ? { ...x, sold: Boolean(b.sold) } : x
+          );
+        }
+      }
+      saveCloudBag(user.firebaseUid, bag);
+      const updated = buildCloudProducts(bag);
+      setItems(updated);
+      if (detailProduct) {
+        setDetailProduct(updated.find(x => x.id === detailProduct.id) || null);
+      }
+      return;
+    }
+
     try {
       const updated = await api<Product[]>(path, method, body);
       setItems(updated);
@@ -336,6 +449,39 @@ export default function Shop({ user, logout }: ShopProps) {
 
   async function publish(e: FormEvent) {
     e.preventDefault();
+    if (user.firebaseUid) {
+      const bag = loadCloudBag(user.firebaseUid);
+      const nextId = form.id || Math.max(1000, ...bag.customProducts.map(x => x.id)) + 1;
+      const entry: Product = {
+        id: nextId,
+        name: form.name.trim().slice(0, 120),
+        description: form.description.trim().slice(0, 1000),
+        category: form.category,
+        sub: form.sub,
+        price: Math.max(1, Number(form.price) || 1),
+        original: form.original ? Number(form.original) : null,
+        condition: form.condition,
+        quantity: Math.max(1, Number(form.quantity) || 1),
+        college: form.college.trim() || user.college,
+        contact: form.contact.trim() || null,
+        seller: user.fullName,
+        images: form.images.slice(0, 4),
+        sold: form.sold,
+        mine: true,
+        inCart: false,
+        wished: false,
+        popular: 5,
+      };
+      bag.customProducts = form.id
+        ? bag.customProducts.map(x => (x.id === form.id ? entry : x))
+        : [entry, ...bag.customProducts];
+      saveCloudBag(user.firebaseUid, bag);
+      setItems(buildCloudProducts(bag));
+      go(form.id ? 'me' : 'buy');
+      setMsg(form.id ? 'Listing updated.' : 'Your listing is live on the Buy page.');
+      return;
+    }
+
     const body = {
       ...form,
       price: Number(form.price),
@@ -354,6 +500,30 @@ export default function Shop({ user, logout }: ShopProps) {
       setMsg(form.id ? 'Listing updated.' : 'Your listing is live on the Buy page.');
     } catch (x) {
       setMsg(x instanceof Error ? x.message : 'Could not save listing');
+    }
+  }
+
+  async function saveProfileDetails(e: FormEvent) {
+    e.preventDefault();
+    if (!user.firebaseUid) return;
+    setProfileSaving(true);
+    try {
+      await updateCloudProfile(user.firebaseUid, {
+        fullName: profileName,
+        college: profileCollege,
+        phone: profilePhone,
+      });
+      onUserChange?.({
+        ...user,
+        fullName: profileName.trim() || user.fullName,
+        college: profileCollege.trim(),
+        phone: profilePhone.trim(),
+      });
+      setMsg('Profile details saved.');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Could not save profile');
+    } finally {
+      setProfileSaving(false);
     }
   }
 
@@ -431,6 +601,7 @@ export default function Shop({ user, logout }: ShopProps) {
     { id: 'cart', label: cartCount > 0 ? `Cart (${cartCount})` : 'Cart', shortLabel: 'Cart', count: cartCount, Icon: ShoppingCart },
     { id: 'wish', label: wishCount > 0 ? `Wishlist (${wishCount})` : 'Wishlist', shortLabel: 'Wishlist', count: wishCount, Icon: Heart },
     { id: 'me', label: 'My profile', shortLabel: 'Profile', Icon: UserIcon },
+    ...(showAdmin ? [{ id: 'admin' as Page, label: 'Admin', shortLabel: 'Admin', Icon: ShieldCheck }] : []),
   ];
 
   const checkoutItems = items.filter(p => !p.sold && (buyId ? p.id === buyId : p.inCart));
@@ -815,6 +986,8 @@ export default function Shop({ user, logout }: ShopProps) {
           </form>
         )}
 
+        {page === 'admin' && showAdmin && <AdminPanel />}
+
         {page === 'checkout' && (
           <Checkout
             items={checkoutItems}
@@ -823,9 +996,17 @@ export default function Shop({ user, logout }: ShopProps) {
             user={user}
             fail={setMsg}
             onBackToShop={() => go('buy')}
-            onOrderPlaced={async (_order: Order) => {
-              const refreshed = await api<Product[]>('/products');
-              setItems(refreshed);
+            onOrderPlaced={async (order: Order) => {
+              if (user.firebaseUid) {
+                const bag = loadCloudBag(user.firebaseUid);
+                const orderedIds = new Set(order.lineItems.map(i => i.productId));
+                bag.cartIds = bag.cartIds.filter(id => !orderedIds.has(id));
+                saveCloudBag(user.firebaseUid, bag);
+                setItems(buildCloudProducts(bag));
+              } else {
+                const refreshed = await api<Product[]>('/products');
+                setItems(refreshed);
+              }
             }}
           />
         )}
@@ -843,10 +1024,53 @@ export default function Shop({ user, logout }: ShopProps) {
                 </h2>
                 {page === 'me' && (
                   <p className="mt-1 break-words text-sm text-[#6b5c60]">
-                    {user.email} · {user.college}
+                    {user.email}
+                    {user.college ? ` · ${user.college}` : ''}
                   </p>
                 )}
               </div>
+
+              {page === 'me' && user.firebaseUid && (
+                <form
+                  onSubmit={saveProfileDetails}
+                  className={box + ' mb-5 grid max-w-2xl grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end'}
+                >
+                  <label className="text-xs font-medium text-[#463b3e] sm:text-sm">
+                    <span className="mb-1 block">Full name</span>
+                    <input
+                      required
+                      value={profileName}
+                      onChange={e => setProfileName(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-medium text-[#463b3e] sm:text-sm">
+                    <span className="mb-1 block">College</span>
+                    <input
+                      value={profileCollege}
+                      placeholder="Your college name"
+                      onChange={e => setProfileCollege(e.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs font-medium text-[#463b3e] sm:text-sm">
+                    <span className="mb-1 block">Phone</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      value={profilePhone}
+                      placeholder="10-digit number"
+                      onChange={e => setProfilePhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={profileSaving}
+                    className="min-h-[42px] sm:col-span-3 sm:w-44"
+                  >
+                    {profileSaving ? 'Saving...' : 'Save profile'}
+                  </button>
+                </form>
+              )}
+
               {list.length ? (
                 grid(list)
               ) : (
@@ -877,7 +1101,7 @@ export default function Shop({ user, logout }: ShopProps) {
                   )}
                 </div>
               )}
-              {page === 'me' && <Orders />}
+              {page === 'me' && <Orders user={user} />}
             </section>
           );
         })()}
@@ -893,7 +1117,7 @@ export default function Shop({ user, logout }: ShopProps) {
           aria-label="Mobile navigation"
           className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#eadcd8] bg-white/95 backdrop-blur-md md:hidden"
         >
-          <div className="grid h-[60px] grid-cols-5 items-center">
+          <div className={`grid h-[60px] items-center ${showAdmin ? 'grid-cols-6' : 'grid-cols-5'}`}>
             {navItems.map(item => {
               const active = page === item.id;
               const Icon = item.Icon;

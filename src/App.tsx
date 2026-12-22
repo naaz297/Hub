@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { Eye, EyeOff } from 'lucide-react';
 import { api, ApiError, setToken } from './api';
+import { auth } from './firebase';
+import {
+  signInWithGoogle,
+  signOutFirebase,
+  syncFirebaseUserProfile,
+} from './cloudStore';
 import Shop from './components/Shop';
 import campus from './assets/campus.jpg';
 import type { User } from './types';
@@ -39,6 +46,7 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [msgTone, setMsgTone] = useState<'info' | 'error' | 'success'>('info');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [needsVerifyEmail, setNeedsVerifyEmail] = useState<string>('');
 
@@ -84,6 +92,18 @@ export default function App() {
   };
 
   useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, fbUser => {
+      if (fbUser && fbUser.email && fbUser.emailVerified) {
+        syncFirebaseUserProfile(fbUser)
+          .then(cloudUser => {
+            setUser(cloudUser);
+          })
+          .catch(err => {
+            showMessage(parseGoogleError(err), 'error');
+          });
+      }
+    });
+
     if (!bootStarted) {
       bootStarted = true;
       const parsed = parseAuthLink();
@@ -92,8 +112,10 @@ export default function App() {
       } else {
         api<{ accessToken: string; user?: User }>('/auth/refresh', 'POST')
           .then(async d => {
-            setToken(d.accessToken);
-            setUser(d.user || (await api<User>('/me')));
+            if (!auth.currentUser) {
+              setToken(d.accessToken);
+              setUser(d.user || (await api<User>('/me')));
+            }
           })
           .catch(() => {});
       }
@@ -104,9 +126,40 @@ export default function App() {
       if (parsed.kind) void applyParsedLink(parsed);
     };
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      unsubAuth();
+      window.removeEventListener('hashchange', onHashChange);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function parseGoogleError(err: unknown): string {
+    const msgText = err instanceof Error ? err.message : 'Google sign-in failed. Please try again.';
+    if (msgText.includes('popup-closed-by-user')) return 'Sign-in window was closed before completing.';
+    if (msgText.includes('unauthorized-domain')) {
+      return 'Add this website domain in Firebase Authentication → Settings → Authorized domains.';
+    }
+    try {
+      const parsed = JSON.parse(msgText) as { error?: string };
+      if (parsed?.error) return parsed.error;
+    } catch {
+      // Plain text message
+    }
+    return msgText;
+  }
+
+  async function handleGoogleLogin() {
+    setGoogleBusy(true);
+    setMsg('');
+    try {
+      const cloudUser = await signInWithGoogle();
+      setUser(cloudUser);
+    } catch (err) {
+      showMessage(parseGoogleError(err), 'error');
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
 
   const switchView = (next: AuthView, emailOverride?: string) => {
     setView(next);
@@ -250,7 +303,13 @@ export default function App() {
     return (
       <Shop
         user={user}
+        onUserChange={setUser}
         logout={async () => {
+          try {
+            await signOutFirebase();
+          } catch {
+            // Clear session regardless
+          }
           try {
             await api('/auth/logout', 'POST');
           } catch {
@@ -345,6 +404,30 @@ export default function App() {
             >
               Verify with 6-digit code
             </button>
+          )}
+
+          {(view === 'login' || view === 'register') && (
+            <>
+              <button
+                type="button"
+                disabled={googleBusy || busy}
+                onClick={() => void handleGoogleLogin()}
+                className="mb-3 flex min-h-[44px] w-full items-center justify-center gap-2.5 !border !border-[#eadcd8] !bg-white text-sm font-semibold !text-[#2b2628] shadow-xs hover:!bg-[#fdf5f2]"
+              >
+                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.67-.22-2.46H12v4.65h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.81Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.6H1.28a12 12 0 0 0 0 10.8l4-3.11Z" />
+                  <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.11c.95-2.84 3.6-4.95 6.72-4.95Z" />
+                </svg>
+                {googleBusy ? 'Signing in...' : 'Continue with Google'}
+              </button>
+              <div className="mb-3 flex items-center gap-2 text-[11px] font-medium text-[#6b5c60]">
+                <span className="h-px flex-1 bg-[#d8c7c2]" />
+                <span>or with email</span>
+                <span className="h-px flex-1 bg-[#d8c7c2]" />
+              </div>
+            </>
           )}
 
           <form key={view + (linkToken ? '-link' : '')} onSubmit={submit} className="grid gap-3">

@@ -15,6 +15,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../api';
+import { createCloudOrder, listMyCloudOrders } from '../cloudStore';
 import { photos } from '../photo';
 import type { DeliveryAddress, Order, PaymentMethod, Product, User } from '../types';
 
@@ -204,14 +205,39 @@ export function Checkout({
     fail('');
     try {
       const formattedAddress = `${address.fullName.trim()} (${address.phone.trim()}) — ${address.houseNo.trim()}, ${address.area.trim()}, ${address.city.trim()}, ${address.state.trim()} - ${address.pincode.trim()} [${address.type}]`;
-      const order = await api<Order>('/orders', 'POST', {
-        method,
-        address: formattedAddress,
-        deliveryAddress: address,
-        productId,
-        quantities,
-        utr: method === 'COD' ? null : utr.trim(),
-      });
+      let order: Order;
+      if (user.firebaseUid) {
+        const lineItems = items.map(p => ({
+          productId: p.id,
+          name: p.name,
+          price: p.price,
+          quantity: qtyOf(p),
+        }));
+        const itemsSummary = lineItems
+          .map(i => (i.quantity > 1 ? `${i.name} × ${i.quantity}` : i.name))
+          .join(', ');
+        order = await createCloudOrder({
+          user,
+          customerName: address.fullName.trim(),
+          customerPhone: address.phone.trim(),
+          address: formattedAddress,
+          itemsSummary,
+          lineItems,
+          total,
+          method,
+          utr: method === 'COD' ? '' : utr.trim(),
+          upiId,
+        });
+      } else {
+        order = await api<Order>('/orders', 'POST', {
+          method,
+          address: formattedAddress,
+          deliveryAddress: address,
+          productId,
+          quantities,
+          utr: method === 'COD' ? null : utr.trim(),
+        });
+      }
       setPlacedOrder(order);
       setStep('confirmed');
       scrollTo({ top: 0, behavior: 'smooth' });
@@ -733,16 +759,19 @@ export function Checkout({
   );
 }
 
-export function Orders() {
+export function Orders({ user }: { user?: User }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api<Order[]>('/orders')
+    const loader = user?.firebaseUid
+      ? listMyCloudOrders(user.firebaseUid)
+      : api<Order[]>('/orders');
+    loader
       .then(setOrders)
       .catch(() => setOrders([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [user?.firebaseUid]);
 
   return (
     <section className="mt-8 space-y-3">
@@ -755,11 +784,15 @@ export function Orders() {
       )}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {orders.map(o => (
-          <div key={o.id} className={box + ' space-y-1.5 text-sm shadow-xs'}>
+          <div key={String(o.id)} className={box + ' space-y-1.5 text-sm shadow-xs'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[#2b2628] tabular-nums">Order #{o.id}</span>
               <span className="text-xs font-bold text-green-800">
-                {o.status === 'PLACED' ? 'Confirmed' : o.status === 'PAYMENT_SUBMITTED' ? 'Payment Submitted' : o.status}
+                {o.status === 'PLACED'
+                  ? 'Confirmed'
+                  : o.status === 'PAYMENT_SUBMITTED'
+                    ? 'Payment Submitted'
+                    : o.status}
               </span>
             </div>
             <p className="break-words font-medium text-[#463b3e]">{o.items}</p>
