@@ -1,0 +1,6 @@
+{
+  "name": "CampusCart",
+  "description": "CampusCart - Buy and sell college essentials with wishlist, cart, Meesho-style Buy Now checkout, COD/UPI/Paytm payments, and email password reset.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

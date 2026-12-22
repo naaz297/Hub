@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+body {
+  @apply bg-[#fdf9f6] text-[#2b2628];
+}
+
+input,
+select,
+textarea {
+  @apply w-full rounded-xl border border-[#eadcd8] bg-white px-4 py-2.5 text-[#2b2628] outline-none transition focus:border-[#6e1f35] focus:ring-2 focus:ring-[#6e1f35]/15;
+}
+
+button {
+  @apply cursor-pointer rounded-xl bg-[#6e1f35] px-4 py-2.5 font-semibold text-white transition hover:bg-[#561729] disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+.glass input {
+  @apply border-white/70 bg-white/70;
+}
+
+.glass form button {
+  @apply bg-gradient-to-r from-[#6e1f35] to-[#8e3b50] hover:from-[#561729] hover:to-[#762e41];
+}
+
+.glass form + div button {
+  @apply bg-white/70 text-sm text-indigo-950 hover:bg-white;
+}
