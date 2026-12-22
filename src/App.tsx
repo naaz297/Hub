@@ -303,7 +303,7 @@ export default function App() {
         type="button"
         onClick={() => setShowPass(s => !s)}
         aria-label={showPass ? 'Hide password' : 'Show password'}
-        className="absolute right-2 top-1/2 -translate-y-1/2 !bg-transparent !p-1.5 !text-[#6e1f35] hover:!text-[#561729]"
+        className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center !bg-transparent !p-0 !text-[#6e1f35] hover:!text-[#561729]"
       >
         {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
@@ -311,18 +311,18 @@ export default function App() {
   );
 
   return (
-    <main className="relative grid min-h-screen place-items-center p-4">
+    <main className="relative grid min-h-dvh place-items-center px-4 py-8 sm:p-6">
       <img
         src={campus}
         alt="Campus buildings and lawn"
         className="fixed inset-0 h-full w-full object-cover"
       />
       <div className="fixed inset-0 bg-gradient-to-br from-rose-300/60 via-pink-200/30 to-purple-400/60" />
-      <div className="relative w-full max-w-sm text-center text-black">
-        <h1 className="font-serif text-4xl font-bold md:text-5xl">Campus Cart</h1>
-        <p className="mb-5 mt-1 font-semibold">For students of every university</p>
-        <div className="glass rounded-3xl border border-white/60 bg-white/60 p-6 text-left text-slate-800 shadow-2xl backdrop-blur-xl sm:p-7">
-          <h2 className="mb-4 text-2xl font-bold text-indigo-950">{titleMap[view]}</h2>
+      <div className="relative w-full max-w-[400px] text-center text-black">
+        <h1 className="font-serif text-4xl font-bold tracking-tight sm:text-5xl">Campus Cart</h1>
+        <p className="mb-5 mt-1.5 text-sm font-semibold sm:text-base">For students of every university</p>
+        <div className="glass rounded-3xl border border-white/60 bg-white/65 p-5 text-left text-slate-800 shadow-2xl backdrop-blur-xl sm:p-7">
+          <h2 className="mb-4 text-xl font-bold text-indigo-950 sm:text-2xl">{titleMap[view]}</h2>
 
           {msg && (
             <p
@@ -436,19 +436,19 @@ export default function App() {
             </button>
           )}
 
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             {view !== 'login' && (
-              <button type="button" onClick={() => switchView('login')}>
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('login')}>
                 Log in
               </button>
             )}
             {view !== 'register' && (
-              <button type="button" onClick={() => switchView('register')}>
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('register')}>
                 Create account
               </button>
             )}
             {view !== 'forgot' && (
-              <button type="button" onClick={() => switchView('forgot')}>
+              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('forgot')}>
                 Forgot password
               </button>
             )}

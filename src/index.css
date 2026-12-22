@@ -1,21 +1,27 @@
 @import "tailwindcss";
 
+html {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
-  @apply bg-[#fdf9f6] text-[#2b2628];
+  @apply bg-[#fdf9f6] text-[#2b2628] antialiased;
+  overflow-x: clip;
 }
 
 input,
 select,
 textarea {
-  @apply w-full rounded-xl border border-[#eadcd8] bg-white px-4 py-2.5 text-[#2b2628] outline-none transition focus:border-[#6e1f35] focus:ring-2 focus:ring-[#6e1f35]/15;
+  @apply w-full rounded-xl border border-[#eadcd8] bg-white px-3.5 py-2.5 text-base text-[#2b2628] outline-none transition focus:border-[#6e1f35] focus:ring-2 focus:ring-[#6e1f35]/15 sm:px-4 sm:text-sm;
 }
 
 button {
-  @apply cursor-pointer rounded-xl bg-[#6e1f35] px-4 py-2.5 font-semibold text-white transition hover:bg-[#561729] disabled:cursor-not-allowed disabled:opacity-60;
+  @apply cursor-pointer rounded-xl bg-[#6e1f35] px-4 py-2.5 font-semibold text-white transition duration-150 hover:bg-[#561729] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60;
 }
 
 .glass input {
-  @apply border-white/70 bg-white/70;
+  @apply border-white/70 bg-white/80;
 }
 
 .glass form button {
@@ -23,5 +29,30 @@ button {
 }
 
 .glass form + div button {
-  @apply bg-white/70 text-sm text-indigo-950 hover:bg-white;
+  @apply bg-white/75 text-sm text-indigo-950 hover:bg-white;
 }
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

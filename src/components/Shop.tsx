@@ -1,5 +1,14 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Heart, ShoppingCart, Zap } from 'lucide-react';
+import {
+  Heart,
+  LogOut,
+  PlusSquare,
+  ShoppingCart,
+  Store,
+  User as UserIcon,
+  X,
+  Zap,
+} from 'lucide-react';
 import { api } from '../api';
 import { catalogue, conditions, subsOf } from '../catalogue';
 import { categoryPhoto, photos } from '../photo';
@@ -91,7 +100,7 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
   const discount = off(p);
 
   return (
-    <article className={box + ' flex h-full w-full flex-col justify-between gap-2 p-2.5 transition hover:shadow-md'}>
+    <article className="flex h-full w-full flex-col justify-between gap-2 rounded-2xl border border-[#eadcd8] bg-white p-2.5 transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-3">
       <div className="space-y-1.5">
         <div className="relative">
           <button
@@ -105,6 +114,7 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
                 src={imgs[0]}
                 alt={p.name}
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
                 className="h-full w-full object-cover transition duration-300 hover:scale-105"
               />
@@ -118,14 +128,14 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
               type="button"
               onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
               aria-label={p.wished ? 'Remove from wishlist' : 'Add to wishlist'}
-              className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full !border !border-[#eadcd8] !bg-white/95 !p-0 !text-[#6e1f35] shadow-sm hover:!bg-[#f6e1e1]"
+              className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full !border !border-[#eadcd8] !bg-white/95 !p-0 !text-[#6e1f35] shadow-sm hover:!bg-[#f6e1e1]"
             >
               <Heart className={`h-4 w-4 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
             </button>
           )}
 
           {discount > 0 && !p.sold && (
-            <span className="pointer-events-none absolute left-2 top-2 rounded-lg bg-green-700 px-2 py-0.5 text-[11px] font-bold text-white">
+            <span className="pointer-events-none absolute left-2 top-2 rounded-lg bg-green-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
               {discount}% OFF
             </span>
           )}
@@ -140,38 +150,38 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
         <button
           type="button"
           onClick={() => onOpen(p)}
-          className="line-clamp-2 w-full !bg-transparent !p-0 text-left text-sm font-bold leading-snug !text-[#2b2628] hover:!text-[#6e1f35]"
+          className="line-clamp-2 min-h-[2.45rem] w-full !bg-transparent !p-0 text-left text-[13px] font-bold leading-snug !text-[#2b2628] hover:!text-[#6e1f35] sm:text-sm"
         >
           {p.name}
         </button>
 
-        <div className="flex flex-wrap items-baseline gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-1.5 tabular-nums">
           <b className="text-base text-[#6e1f35]">₹{p.price}</b>
           {p.original && p.original > p.price && (
             <span className="text-xs text-gray-500 line-through">₹{p.original}</span>
           )}
         </div>
 
-        <p className="truncate text-[11px] text-[#6b5c60]">
+        <p className="truncate text-[11px] text-[#6b5c60] sm:text-xs">
           {p.condition} · {p.seller}
         </p>
       </div>
 
       {p.mine ? (
-        <div className="grid gap-1 pt-1">
-          <button type="button" className={soft + ' !py-1.5 text-xs'} onClick={() => edit(p)}>
+        <div className="grid gap-1.5 pt-1">
+          <button type="button" className={soft + ' min-h-[36px] !py-1.5 text-xs'} onClick={() => edit(p)}>
             Edit
           </button>
           <button
             type="button"
-            className={soft + ' !py-1.5 text-xs'}
+            className={soft + ' min-h-[36px] !py-1.5 text-xs'}
             onClick={() => act('/products/' + p.id, 'PUT', { sold: !p.sold })}
           >
             {p.sold ? 'Mark available' : 'Mark as sold'}
           </button>
           <button
             type="button"
-            className="!py-1.5 text-xs"
+            className="min-h-[36px] !py-1.5 text-xs"
             onClick={() => act('/products/' + p.id, 'DELETE')}
           >
             Delete
@@ -181,32 +191,32 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
         <div className="grid gap-1.5 pt-1">
           <button
             type="button"
-            className={`flex items-center justify-center gap-1 !py-1.5 text-xs ${
+            className={`flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs ${
               p.wished
                 ? '!border !border-[#6e1f35] !bg-[#f6e1e1] !text-[#6e1f35]'
                 : soft
             }`}
             onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
           >
-            <Heart className={`h-3.5 w-3.5 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
+            <Heart className={`h-3.5 w-3.5 shrink-0 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
             {p.wished ? 'Wishlisted' : 'Wishlist'}
           </button>
           {!p.sold && (
             <>
               <button
                 type="button"
-                className={soft + ' flex items-center justify-center gap-1 !py-1.5 text-xs'}
+                className={soft + ' flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs'}
                 onClick={() => act('/cart/' + p.id, p.inCart ? 'DELETE' : 'POST')}
               >
-                <ShoppingCart className="h-3.5 w-3.5" />
-                {p.inCart ? 'Remove from cart' : 'Add to cart'}
+                <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+                {p.inCart ? 'In cart' : 'Add to cart'}
               </button>
               <button
                 type="button"
-                className="flex items-center justify-center gap-1 !py-2 text-xs shadow-sm"
+                className="flex min-h-[38px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-2 text-xs shadow-sm"
                 onClick={() => onBuyNow(p)}
               >
-                <Zap className="h-3.5 w-3.5 fill-current" />
+                <Zap className="h-3.5 w-3.5 shrink-0 fill-current" />
                 Buy now
               </button>
             </>
@@ -272,6 +282,11 @@ export default function Shop({ user, logout }: ShopProps) {
       [k]: v,
       ...(k === 'category' ? { sub: '' } : {}),
     }));
+    setLimit(24);
+  };
+
+  const resetFilters = () => {
+    setF(none);
     setLimit(24);
   };
 
@@ -346,7 +361,7 @@ export default function Shop({ user, logout }: ShopProps) {
   const wishCount = items.filter(p => p.wished).length;
 
   const grid = (list: Product[]) => (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5">
       {list.map(p => (
         <Card
           key={p.id}
@@ -379,14 +394,16 @@ export default function Shop({ user, logout }: ShopProps) {
 
   const open = items.filter(p => !p.sold);
   const liked = new Set(items.filter(p => p.wished || p.inCart).map(p => p.category));
-  const sections: Array<[string, Product[]]> = [
-    ['Trending products', [...open].sort((a, b) => b.popular - a.popular)],
-    ['Recently added', open],
-    ['Best deals', [...open].sort((a, b) => off(b) - off(a))],
-    ['Under ₹100', open.filter(p => p.price < 100)],
-    ['Second-hand treasures', open.filter(p => p.condition !== 'New')],
-    ['Recommended for you', open.filter(p => !liked.size || liked.has(p.category)).filter((_, i) => i % 7 === 0)],
-  ];
+  const sections: Array<[string, Product[]]> = (
+    [
+      ['Trending products', [...open].sort((a, b) => b.popular - a.popular)],
+      ['Recently added', open],
+      ['Best deals', [...open].sort((a, b) => off(b) - off(a))],
+      ['Under ₹100', open.filter(p => p.price < 100)],
+      ['Second-hand treasures', open.filter(p => p.condition !== 'New')],
+      ['Recommended for you', open.filter(p => !liked.size || liked.has(p.category))],
+    ] as Array<[string, Product[]]>
+  ).filter(([, list]) => list.length > 0);
 
   const pick = (
     value: string,
@@ -394,8 +411,8 @@ export default function Shop({ user, logout }: ShopProps) {
     options: Array<string | [string, string]>,
     label: string
   ) => (
-    <label className="text-sm font-medium">
-      {label}
+    <label className="min-w-0 text-xs font-medium text-[#463b3e] sm:text-sm">
+      <span className="mb-1 block truncate">{label}</span>
       <select value={value} onChange={e => onChange(e.target.value)}>
         {options.map(o =>
           Array.isArray(o) ? (
@@ -408,90 +425,137 @@ export default function Shop({ user, logout }: ShopProps) {
     </label>
   );
 
-  const navItems: Array<[Page, string]> = [
-    ['buy', 'Buy'],
-    ['sell', 'Sell'],
-    ['cart', cartCount > 0 ? `Cart (${cartCount})` : 'Cart'],
-    ['wish', wishCount > 0 ? `Wishlist (${wishCount})` : 'Wishlist'],
-    ['me', 'My profile'],
+  const navItems: Array<{ id: Page; label: string; shortLabel: string; count?: number; Icon: typeof Store }> = [
+    { id: 'buy', label: 'Buy', shortLabel: 'Buy', Icon: Store },
+    { id: 'sell', label: 'Sell', shortLabel: 'Sell', Icon: PlusSquare },
+    { id: 'cart', label: cartCount > 0 ? `Cart (${cartCount})` : 'Cart', shortLabel: 'Cart', count: cartCount, Icon: ShoppingCart },
+    { id: 'wish', label: wishCount > 0 ? `Wishlist (${wishCount})` : 'Wishlist', shortLabel: 'Wishlist', count: wishCount, Icon: Heart },
+    { id: 'me', label: 'My profile', shortLabel: 'Profile', Icon: UserIcon },
   ];
 
   const checkoutItems = items.filter(p => !p.sold && (buyId ? p.id === buyId : p.inCart));
 
   return (
-    <div className="min-h-screen bg-[#fdf9f6] text-[#2b2628]">
-      <header className="sticky top-0 z-30 flex flex-wrap items-center gap-1.5 border-b border-[#eadcd8] bg-white px-3 py-2 shadow-xs">
-        <button
-          type="button"
-          onClick={() => go('buy')}
-          className="mr-auto !bg-transparent !p-0 font-serif text-2xl font-bold !text-[#6e1f35]"
-        >
-          CampusCart
-        </button>
-        {navItems.map(([v, t]) => (
+    <div className="flex min-h-dvh flex-col bg-[#fdf9f6] text-[#2b2628]">
+      {/* Single-row sticky top bar across phone, tablet, and desktop */}
+      <header className="sticky top-0 z-30 border-b border-[#eadcd8] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-3 sm:px-5 lg:px-8">
           <button
-            key={v}
             type="button"
-            className={`!px-3 !py-1.5 text-sm ${page === v ? '' : soft}`}
-            onClick={() => go(v)}
+            onClick={() => go('buy')}
+            className="shrink-0 whitespace-nowrap !bg-transparent !p-0 font-serif text-xl font-bold tracking-tight !text-[#6e1f35] sm:text-2xl"
           >
-            {t}
+            CampusCart
           </button>
-        ))}
-        <button type="button" className={soft + ' !px-3 !py-1.5 text-sm'} onClick={logout}>
-          Log out
-        </button>
+
+          {/* Desktop & Tablet Navigation */}
+          <nav aria-label="Primary navigation" className="hidden items-center gap-5 md:flex lg:gap-7">
+            {navItems.map(item => {
+              const active = page === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => go(item.id)}
+                  className={`relative shrink-0 whitespace-nowrap !rounded-none !bg-transparent !px-1 !py-1.5 text-sm font-semibold transition ${
+                    active
+                      ? '!text-[#6e1f35] after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#6e1f35]'
+                      : '!text-[#5c4f52] hover:!text-[#6e1f35]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Primary Action: Log out */}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={logout}
+              className={soft + ' hidden whitespace-nowrap !px-3.5 !py-1.5 text-sm md:inline-flex'}
+            >
+              Log out
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              aria-label="Log out"
+              className={soft + ' grid h-10 w-10 place-items-center !p-0 md:hidden'}
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       </header>
 
-      <div className="mx-auto max-w-6xl p-3">
+      <main className={`mx-auto w-full max-w-7xl flex-1 px-3 py-3 sm:px-5 sm:py-5 lg:px-8 ${page === 'checkout' ? 'pb-6' : 'pb-24 md:pb-10'}`}>
         {msg && (
-          <p
+          <div
             role="status"
-            className="my-2 rounded-xl border border-[#eadcd8] bg-white px-4 py-2 text-sm font-medium text-[#6e1f35]"
+            className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#eadcd8] bg-white px-4 py-2.5 text-sm font-medium text-[#6e1f35] shadow-xs"
           >
-            {msg}
-          </p>
+            <span className="min-w-0 break-words">{msg}</span>
+            <button
+              type="button"
+              aria-label="Dismiss message"
+              onClick={() => setMsg('')}
+              className="grid h-7 w-7 shrink-0 place-items-center !bg-transparent !p-0 !text-[#6e1f35] hover:!bg-[#f6e1e1]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         )}
 
         {page === 'buy' && (
           <>
-            <section className="relative mb-4 overflow-hidden rounded-3xl border border-[#eadcd8]">
-              <img src={banner} alt="University campus" className="absolute inset-0 h-full w-full object-cover" />
-              <div className="relative bg-gradient-to-r from-[#fdf9f6] via-[#fdf9f6]/85 to-transparent p-7 md:p-10">
-                <p className="max-w-sm font-serif text-3xl font-bold text-[#6e1f35] md:text-5xl">
+            <section className="relative mb-4 overflow-hidden rounded-2xl border border-[#eadcd8] sm:mb-6 sm:rounded-3xl">
+              <img
+                src={banner}
+                alt="University campus"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="relative bg-gradient-to-t from-[#fdf9f6]/95 via-[#fdf9f6]/88 to-[#fdf9f6]/45 p-5 sm:bg-gradient-to-r sm:from-[#fdf9f6]/95 sm:via-[#fdf9f6]/85 sm:to-transparent sm:p-8 lg:p-12">
+                <p className="max-w-lg text-balance font-serif text-2xl font-bold leading-tight text-[#6e1f35] sm:text-4xl lg:text-5xl">
                   Everything for college life
                 </p>
-                <p className="mt-2 font-medium text-[#463b3e]">
-                  Buy and sell at any university · COD, UPI & Paytm accepted
+                <p className="mt-2 max-w-md text-sm font-medium text-[#463b3e] sm:text-base">
+                  Buy and sell at any university · COD, UPI &amp; Paytm accepted
                 </p>
               </div>
             </section>
 
-            <nav className="grid grid-cols-3 gap-2 md:grid-cols-6">
+            {/* Category Grid */}
+            <nav
+              aria-label="Categories"
+              className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 lg:grid-cols-6 lg:gap-3"
+            >
               {catalogue.map(([c]) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => filter('category', f.category === c ? '' : c)}
-                  className={`!p-2 ${f.category === c ? '' : soft}`}
+                  className={`min-w-0 !p-1.5 sm:!p-2 ${f.category === c ? '' : soft}`}
                 >
                   <img
                     src={categoryPhoto(c)}
                     alt=""
+                    loading="lazy"
                     className="mb-1 aspect-[4/3] w-full rounded-lg object-cover"
                   />
-                  <span className="block truncate text-xs">{c}</span>
+                  <span className="block truncate text-[11px] font-semibold sm:text-xs">{c}</span>
                 </button>
               ))}
             </nav>
 
             {f.category && (
-              <div className="mt-2 flex gap-2 overflow-x-auto pb-2">
+              <div className="no-scrollbar mt-2.5 flex gap-2 overflow-x-auto pb-1">
                 {['', ...subsOf(f.category)].map(s => (
                   <button
                     key={s || 'all'}
                     type="button"
-                    className={'shrink-0 !px-3 !py-1.5 text-sm ' + (f.sub === s ? '' : soft)}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap !px-3.5 !py-1.5 text-xs sm:text-sm ${f.sub === s ? '' : soft}`}
                     onClick={() => filter('sub', s)}
                   >
                     {s || 'All'}
@@ -500,57 +564,78 @@ export default function Shop({ user, logout }: ShopProps) {
               </div>
             )}
 
-            <div className={box + ' my-3 grid grid-cols-2 gap-2 md:grid-cols-6'}>
-              <label className="text-sm font-medium">
-                Search
-                <input
-                  value={f.q}
-                  onChange={e => filter('q', e.target.value)}
-                  placeholder="Product name"
-                />
-              </label>
-              {pick(
-                f.category,
-                v => filter('category', v),
-                [['', 'All'], ...catalogue.map(c => [c[0], c[0]] as [string, string])],
-                'Category'
-              )}
-              <label className="text-sm font-medium">
-                Max price (₹)
-                <input
-                  type="number"
-                  min="0"
-                  value={f.max}
-                  onChange={e => filter('max', e.target.value)}
-                />
-              </label>
-              {pick(
-                f.condition,
-                v => filter('condition', v),
-                [['', 'Any'], ...conditions.map(c => [c, c] as [string, string])],
-                'Condition'
-              )}
-              {pick(
-                f.availability,
-                v => filter('availability', v),
-                [['', 'All'], ['open', 'Available'], ['sold', 'Sold']],
-                'Availability'
-              )}
-              {pick(
-                f.sort,
-                v => filter('sort', v),
-                [['new', 'Latest'], ['low', 'Price: low to high'], ['high', 'Price: high to low'], ['popular', 'Popularity']],
-                'Sort by'
+            {/* Filter Bar */}
+            <div className={box + ' my-4 p-3 sm:my-5 sm:p-4'}>
+              <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-6 lg:gap-3">
+                <label className="col-span-2 min-w-0 text-xs font-medium text-[#463b3e] md:col-span-3 lg:col-span-1 sm:text-sm">
+                  <span className="mb-1 block truncate">Search</span>
+                  <input
+                    value={f.q}
+                    onChange={e => filter('q', e.target.value)}
+                    placeholder="Search products..."
+                  />
+                </label>
+                {pick(
+                  f.category,
+                  v => filter('category', v),
+                  [['', 'All'], ...catalogue.map(c => [c[0], c[0]] as [string, string])],
+                  'Category'
+                )}
+                <label className="min-w-0 text-xs font-medium text-[#463b3e] sm:text-sm">
+                  <span className="mb-1 block truncate">Max price (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="numeric"
+                    value={f.max}
+                    onChange={e => filter('max', e.target.value)}
+                    placeholder="Any"
+                  />
+                </label>
+                {pick(
+                  f.condition,
+                  v => filter('condition', v),
+                  [['', 'Any'], ...conditions.map(c => [c, c] as [string, string])],
+                  'Condition'
+                )}
+                {pick(
+                  f.availability,
+                  v => filter('availability', v),
+                  [['', 'All'], ['open', 'Available'], ['sold', 'Sold']],
+                  'Availability'
+                )}
+                {pick(
+                  f.sort,
+                  v => filter('sort', v),
+                  [['new', 'Latest'], ['low', 'Price: low to high'], ['high', 'Price: high to low'], ['popular', 'Popularity']],
+                  'Sort by'
+                )}
+              </div>
+              {filtering && (
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#f3e7e3] pt-2.5 text-xs sm:text-sm">
+                  <span className="text-[#5c4f52] tabular-nums">
+                    Showing <b>{results.length}</b> matching product{results.length === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className={soft + ' min-h-[34px] whitespace-nowrap !px-3 !py-1 text-xs'}
+                  >
+                    Clear filters
+                  </button>
+                </div>
               )}
             </div>
 
             {!filtering &&
               sections.map(([title, list]) => (
-                <section key={title} className="mb-6">
-                  <h2 className="mb-2 font-serif text-2xl font-bold">{title}</h2>
-                  <div className="flex gap-3 overflow-x-auto pb-2">
+                <section key={title} className="mb-6 sm:mb-8">
+                  <h2 className="mb-2.5 font-serif text-xl font-bold text-[#2b2628] sm:mb-3 sm:text-2xl">
+                    {title}
+                  </h2>
+                  <div className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-2 sm:gap-3.5">
                     {list.slice(0, 8).map(p => (
-                      <div key={p.id} className="flex w-48 shrink-0">
+                      <div key={p.id} className="flex w-[166px] shrink-0 snap-start sm:w-48 lg:w-52">
                         <Card
                           p={p}
                           act={act}
@@ -564,34 +649,43 @@ export default function Shop({ user, logout }: ShopProps) {
                 </section>
               ))}
 
-            <h2 className="mb-2 font-serif text-2xl font-bold">
-              {filtering ? `${results.length} products` : 'All products'}
-            </h2>
-            {results.length > 0 ? (
-              grid(results.slice(0, limit))
-            ) : (
-              <p className={box + ' text-sm text-[#6b5c60]'}>No products match your filters.</p>
-            )}
-            {results.length > limit && (
-              <button
-                type="button"
-                className="mx-auto mt-4 block"
-                onClick={() => setLimit(prev => prev + 24)}
-              >
-                Show more
-              </button>
-            )}
+            <section>
+              <h2 className="mb-2.5 font-serif text-xl font-bold text-[#2b2628] sm:mb-3 sm:text-2xl">
+                {filtering ? `${results.length} products` : 'All products'}
+              </h2>
+              {results.length > 0 ? (
+                grid(results.slice(0, limit))
+              ) : (
+                <div className={box + ' space-y-3 text-center text-sm text-[#6b5c60]'}>
+                  <p>No products match your filters.</p>
+                  {filtering && (
+                    <button type="button" onClick={resetFilters} className={soft + ' !px-4 !py-2 text-xs'}>
+                      Show all products
+                    </button>
+                  )}
+                </div>
+              )}
+              {results.length > limit && (
+                <button
+                  type="button"
+                  className="mx-auto mt-6 block min-w-44"
+                  onClick={() => setLimit(prev => prev + 24)}
+                >
+                  Show more
+                </button>
+              )}
+            </section>
           </>
         )}
 
         {page === 'sell' && (
-          <form onSubmit={publish} className={box + ' mx-auto grid max-w-xl gap-3'}>
-            <h2 className="font-serif text-2xl font-bold text-[#6e1f35]">
+          <form onSubmit={publish} className={box + ' mx-auto grid max-w-2xl gap-3.5 p-4 sm:p-6'}>
+            <h2 className="font-serif text-2xl font-bold text-[#6e1f35] sm:text-3xl">
               {form.id ? 'Edit listing' : 'Sell your product'}
             </h2>
-            <div className="grid grid-cols-2 gap-2 text-center">
-              <label className="cursor-pointer rounded-xl bg-[#6e1f35] p-3 text-sm font-semibold text-white hover:bg-[#561729]">
-                📷 Take photo
+            <div className="grid grid-cols-1 gap-2.5 text-center sm:grid-cols-2">
+              <label className="flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl bg-[#6e1f35] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#561729]">
+                Take photo
                 <input
                   type="file"
                   accept="image/*"
@@ -600,8 +694,8 @@ export default function Shop({ user, logout }: ShopProps) {
                   className="sr-only"
                 />
               </label>
-              <label className="cursor-pointer rounded-xl border border-[#6e1f35] bg-white p-3 text-sm font-semibold text-[#6e1f35] hover:bg-[#f6e1e1]">
-                🖼️ Upload photos
+              <label className="flex min-h-[46px] cursor-pointer items-center justify-center rounded-xl border border-[#6e1f35] bg-white px-4 py-3 text-sm font-semibold text-[#6e1f35] transition hover:bg-[#f6e1e1]">
+                Upload photos
                 <input
                   type="file"
                   accept="image/*"
@@ -612,10 +706,10 @@ export default function Shop({ user, logout }: ShopProps) {
               </label>
             </div>
             {form.images.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-3">
                 {form.images.map((s, i) => (
-                  <div key={i} className="space-y-1">
-                    <img src={s} alt={`Photo ${i + 1}`} className="h-24 w-24 rounded-lg object-cover" />
+                  <div key={i} className="space-y-1.5">
+                    <img src={s} alt={`Photo ${i + 1}`} className="h-24 w-24 rounded-xl border border-[#eadcd8] object-cover" />
                     <button
                       type="button"
                       className={soft + ' w-24 !py-1 text-xs'}
@@ -628,7 +722,7 @@ export default function Shop({ user, logout }: ShopProps) {
               </div>
             )}
             <label className="text-sm font-medium">
-              Product name
+              <span className="mb-1 block">Product name</span>
               <input
                 required
                 value={form.name}
@@ -636,7 +730,7 @@ export default function Shop({ user, logout }: ShopProps) {
               />
             </label>
             <label className="text-sm font-medium">
-              Description
+              <span className="mb-1 block">Description</span>
               <textarea
                 required
                 rows={3}
@@ -644,27 +738,31 @@ export default function Shop({ user, logout }: ShopProps) {
                 onChange={e => setField('description', e.target.value)}
               />
             </label>
-            {pick(
-              form.category,
-              v => setField('category', v),
-              catalogue.map(c => c[0]),
-              'Main category'
-            )}
-            {pick(form.sub, v => setField('sub', v), subsOf(form.category), 'Subcategory')}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {pick(
+                form.category,
+                v => setField('category', v),
+                catalogue.map(c => c[0]),
+                'Main category'
+              )}
+              {pick(form.sub, v => setField('sub', v), subsOf(form.category), 'Subcategory')}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="text-sm font-medium">
-                Original price (optional)
+                <span className="mb-1 block">Original price (optional)</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   value={form.original}
                   onChange={e => setField('original', e.target.value)}
                 />
               </label>
               <label className="text-sm font-medium">
-                Selling price (₹)
+                <span className="mb-1 block">Selling price (₹)</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   required
                   value={form.price}
@@ -672,12 +770,13 @@ export default function Shop({ user, logout }: ShopProps) {
                 />
               </label>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {pick(form.condition, v => setField('condition', v), [...conditions], 'Condition')}
               <label className="text-sm font-medium">
-                Quantity
+                <span className="mb-1 block">Quantity</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   required
                   value={form.quantity}
@@ -685,21 +784,24 @@ export default function Shop({ user, logout }: ShopProps) {
                 />
               </label>
             </div>
-            <label className="text-sm font-medium">
-              College name
-              <input
-                required
-                value={form.college}
-                onChange={e => setField('college', e.target.value)}
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Seller contact (optional, shown to buyers)
-              <input
-                value={form.contact}
-                onChange={e => setField('contact', e.target.value)}
-              />
-            </label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                <span className="mb-1 block">College name</span>
+                <input
+                  required
+                  value={form.college}
+                  onChange={e => setField('college', e.target.value)}
+                />
+              </label>
+              <label className="text-sm font-medium">
+                <span className="mb-1 block">Seller contact (optional)</span>
+                <input
+                  value={form.contact}
+                  onChange={e => setField('contact', e.target.value)}
+                  placeholder="Shown to buyers"
+                />
+              </label>
+            </div>
             {pick(
               form.sold ? 'sold' : 'open',
               v => setField('sold', v === 'sold'),
@@ -707,7 +809,9 @@ export default function Shop({ user, logout }: ShopProps) {
               'Availability'
             )}
             <p className="text-sm text-[#6b5c60]">Seller: <b>{user.fullName}</b></p>
-            <button type="submit">{form.id ? 'Save changes' : 'Publish listing'}</button>
+            <button type="submit" className="min-h-[46px] text-base">
+              {form.id ? 'Save changes' : 'Publish listing'}
+            </button>
           </form>
         )}
 
@@ -732,15 +836,17 @@ export default function Shop({ user, logout }: ShopProps) {
           );
           const cartTotal = list.reduce((s, p) => s + p.price, 0);
           return (
-            <>
-              <h2 className="mb-2 font-serif text-2xl font-bold text-[#6e1f35]">
-                {page === 'cart' ? 'Your cart' : page === 'wish' ? 'Your wishlist' : user.fullName}
-              </h2>
-              {page === 'me' && (
-                <p className="mb-4 text-sm text-[#6b5c60]">
-                  {user.email} · {user.college}
-                </p>
-              )}
+            <section>
+              <div className="mb-4">
+                <h2 className="font-serif text-2xl font-bold text-[#6e1f35] sm:text-3xl">
+                  {page === 'cart' ? 'Your cart' : page === 'wish' ? 'Your wishlist' : user.fullName}
+                </h2>
+                {page === 'me' && (
+                  <p className="mt-1 break-words text-sm text-[#6b5c60]">
+                    {user.email} · {user.college}
+                  </p>
+                )}
+              </div>
               {list.length ? (
                 grid(list)
               ) : (
@@ -753,15 +859,17 @@ export default function Shop({ user, logout }: ShopProps) {
                 </p>
               )}
               {page === 'cart' && list.length > 0 && (
-                <div className={box + ' mt-4 flex flex-wrap items-center justify-between gap-3'}>
-                  <div>
-                    <p className="text-sm text-[#6b5c60]">Cart Total ({list.length} item{list.length > 1 ? 's' : ''})</p>
+                <div className={box + ' mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'}>
+                  <div className="tabular-nums">
+                    <p className="text-sm text-[#6b5c60]">
+                      Cart Total ({list.length} item{list.length > 1 ? 's' : ''})
+                    </p>
                     <p className="text-2xl font-bold text-[#6e1f35]">₹{cartTotal}</p>
                   </div>
                   {list.some(p => !p.sold) && (
                     <button
                       type="button"
-                      className="min-w-48 py-3"
+                      className="min-h-[46px] w-full sm:w-auto sm:min-w-56"
                       onClick={() => go('checkout')}
                     >
                       Continue to Checkout
@@ -770,10 +878,49 @@ export default function Shop({ user, logout }: ShopProps) {
                 </div>
               )}
               {page === 'me' && <Orders />}
-            </>
+            </section>
           );
         })()}
-      </div>
+      </main>
+
+      <footer className="hidden border-t border-[#eadcd8] bg-white/70 py-4 text-center text-xs font-medium text-[#6b5c60] md:block">
+        CampusCart · Made by Naaz Parweeen
+      </footer>
+
+      {/* Mobile Bottom Tab Bar (hidden on desktop and during checkout) */}
+      {page !== 'checkout' && (
+        <nav
+          aria-label="Mobile navigation"
+          className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#eadcd8] bg-white/95 backdrop-blur-md md:hidden"
+        >
+          <div className="grid h-[60px] grid-cols-5 items-center">
+            {navItems.map(item => {
+              const active = page === item.id;
+              const Icon = item.Icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => go(item.id)}
+                  className={`relative flex h-full flex-col items-center justify-center gap-0.5 !rounded-none !bg-transparent !p-1 ${
+                    active ? '!text-[#6e1f35]' : '!text-[#6b5c60]'
+                  }`}
+                >
+                  <span className="relative">
+                    <Icon className={`h-5 w-5 ${active && item.id === 'wish' ? 'fill-[#6e1f35]' : ''}`} />
+                    {item.count !== undefined && item.count > 0 && (
+                      <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-[16px] place-items-center rounded-full bg-[#6e1f35] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                        {item.count > 9 ? '9+' : item.count}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[11px] font-semibold leading-none">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {detailProduct && (
         <ProductDetailModal
