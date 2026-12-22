@@ -48,6 +48,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [showPass, setShowPass] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [needsVerifyEmail, setNeedsVerifyEmail] = useState<string>('');
 
   const showMessage = (text: string, tone: 'info' | 'error' | 'success' = 'info') => {
@@ -59,12 +60,14 @@ export default function App() {
     if (!parsed.kind || !parsed.token) return false;
     history.replaceState(null, '', '/');
     if (parsed.kind === 'reset') {
+      setShowEmailForm(true);
       setLinkToken(parsed.token);
       setView('reset');
       showMessage('Enter your new password below.', 'info');
       return true;
     }
     if (parsed.kind === 'verify') {
+      setShowEmailForm(true);
       setBusy(true);
       try {
         const d = await api<{ message?: string; accessToken?: string; user?: User }>(
@@ -163,6 +166,7 @@ export default function App() {
 
   const switchView = (next: AuthView, emailOverride?: string) => {
     setView(next);
+    setShowEmailForm(true);
     setMsg('');
     setNeedsVerifyEmail('');
     setShowPass(false);
@@ -412,9 +416,9 @@ export default function App() {
                 type="button"
                 disabled={googleBusy || busy}
                 onClick={() => void handleGoogleLogin()}
-                className="mb-3 flex min-h-[44px] w-full items-center justify-center gap-2.5 !border !border-[#eadcd8] !bg-white text-sm font-semibold !text-[#2b2628] shadow-xs hover:!bg-[#fdf5f2]"
+                className="mb-2.5 flex min-h-[48px] w-full items-center justify-center gap-2.5 !border !border-[#eadcd8] !bg-white text-sm font-semibold !text-[#2b2628] shadow-sm hover:!bg-[#fdf5f2]"
               >
-                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.67-.22-2.46H12v4.65h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.81Z" />
                   <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.11A12 12 0 0 0 12 24Z" />
                   <path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58V6.6H1.28a12 12 0 0 0 0 10.8l4-3.11Z" />
@@ -422,17 +426,36 @@ export default function App() {
                 </svg>
                 {googleBusy ? 'Signing in...' : 'Continue with Google'}
               </button>
-              <p className="mb-3 text-center text-[11px] font-medium text-[#463b3e]">
-                Use Google sign-in so your profile &amp; orders sync live across devices.
+              <p className="mb-3 text-center text-xs font-medium text-[#463b3e]">
+                Recommended: syncs your account and orders live across all devices.
               </p>
-              <div className="mb-3 flex items-center gap-2 text-[11px] font-medium text-[#6b5c60]">
-                <span className="h-px flex-1 bg-[#d8c7c2]" />
-                <span>or with email</span>
-                <span className="h-px flex-1 bg-[#d8c7c2]" />
-              </div>
+
+              {!showEmailForm && view === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => setShowEmailForm(true)}
+                  className="w-full !bg-transparent !py-1.5 text-xs font-semibold !text-[#6e1f35] underline underline-offset-2 hover:!text-[#561729]"
+                >
+                  Use email &amp; password instead
+                </button>
+              )}
+
+              {(showEmailForm || view !== 'login') && (
+                <>
+                  <div className="mb-2.5 flex items-center gap-2 text-[11px] font-medium text-[#6b5c60]">
+                    <span className="h-px flex-1 bg-[#d8c7c2]" />
+                    <span>or with email</span>
+                    <span className="h-px flex-1 bg-[#d8c7c2]" />
+                  </div>
+                  <p className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] font-medium text-amber-900">
+                    Note: Email/password orders are not synced to the cloud Admin dashboard on static hosting. Please use <b>Continue with Google</b> above.
+                  </p>
+                </>
+              )}
             </>
           )}
 
+          {(showEmailForm || (view !== 'login' && view !== 'register')) && (
           <form key={view + (linkToken ? '-link' : '')} onSubmit={submit} className="grid gap-3">
             {view === 'register' && (
               <input name="fullName" placeholder="Full name" aria-label="Full name" required autoComplete="name" />
@@ -510,6 +533,7 @@ export default function App() {
               {busy ? 'Please wait...' : submitLabel[view]}
             </button>
           </form>
+          )}
 
           {(view === 'verify' || (view === 'reset' && !linkToken)) && (
             <button
@@ -522,23 +546,25 @@ export default function App() {
             </button>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            {view !== 'login' && (
-              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('login')}>
-                Log in
-              </button>
-            )}
-            {view !== 'register' && (
-              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('register')}>
-                Create account
-              </button>
-            )}
-            {view !== 'forgot' && (
-              <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('forgot')}>
-                Forgot password
-              </button>
-            )}
-          </div>
+          {(showEmailForm || view !== 'login') && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {view !== 'login' && (
+                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('login')}>
+                  Log in
+                </button>
+              )}
+              {view !== 'register' && (
+                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('register')}>
+                  Create account
+                </button>
+              )}
+              {view !== 'forgot' && (
+                <button type="button" className="min-h-[40px] flex-1 whitespace-nowrap" onClick={() => switchView('forgot')}>
+                  Forgot password
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <p className="mt-4 text-sm font-semibold">Made by Naaz Parweeen</p>
       </div>
