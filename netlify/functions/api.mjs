@@ -6,7 +6,7 @@ const DEFAULT_UPI_ID = '9134579844@ptyes';
 function json(statusCode, body, extraHeaders = {}) {
   return {
     statusCode,
-    headers: { 'Content-Type': 'application/json', ...extraHeaders },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders },
     body: JSON.stringify(body),
   };
 }
@@ -24,7 +24,7 @@ function getSigningKey(smtp) {
   const explicit = (process.env.SESSION_SECRET || '').trim();
   if (explicit) return explicit;
   if (smtp.pass) {
-    return crypto.createHmac('sha256', smtp.pass).update('campuscart-netlify-challenge-v1').digest('hex');
+    return crypto.createHmac('sha256', smtp.pass).update('campuscart-challenge-v1').digest('hex');
   }
   return crypto.randomBytes(32).toString('hex');
 }
@@ -66,6 +66,22 @@ function verifySignedPayload(raw, key) {
   }
 }
 
+function resolvePath(event) {
+  let raw = event.path || '';
+  if (!raw && event.rawUrl) {
+    try {
+      raw = new URL(event.rawUrl).pathname;
+    } catch {
+      raw = '/';
+    }
+  }
+  const cleaned = raw
+    .replace(/^\/\.netlify\/functions\/api/, '')
+    .replace(/^\/api/, '')
+    .replace(/\/+$/, '');
+  return cleaned.startsWith('/') ? cleaned : '/' + cleaned;
+}
+
 function resolveBaseUrl(event) {
   const envUrl = (process.env.APP_URL || process.env.URL || '').trim();
   if (envUrl) return envUrl.replace(/\/+$/, '');
@@ -77,7 +93,11 @@ function resolveBaseUrl(event) {
 async function sendChallengeEmail(event, email, type, ttlMs) {
   const smtp = getSmtpConfig();
   if (!smtp.configured) {
-    return { ok: false, status: 503, detail: 'Email reset is not configured yet. Add SMTP_USER, SMTP_PASSWORD, and MAIL_FROM in Netlify Environment Variables.' };
+    return {
+      ok: false,
+      status: 503,
+      detail: 'Email reset is not configured yet. Please add SMTP_USER, SMTP_PASSWORD, and MAIL_FROM in your site Environment Variables and redeploy.',
+    };
   }
 
   const key = getSigningKey(smtp);
@@ -139,129 +159,132 @@ async function sendChallengeEmail(event, email, type, ttlMs) {
 }
 
 export async function handler(event) {
-  const path = (event.path || '').replace(/^\/\.netlify\/functions\/api/, '').replace(/^\/api/, '') || '/';
-  const method = event.httpMethod || 'GET';
+  try {
+    const path = resolvePath(event);
+    const method = (event.httpMethod || 'GET').toUpperCase();
 
-  // If BACKEND_API_URL is configured, proxy all requests to the external Node/Spring server
-  const backendBase = (process.env.BACKEND_API_URL || '').trim().replace(/\/+$/, '');
-  if (backendBase) {
-    try {
-      const targetUrl = new URL('/api' + path + (event.rawQuery ? `?${event.rawQuery}` : ''), backendBase);
-      if (targetUrl.protocol !== 'https:' && targetUrl.protocol !== 'http:') {
-        return json(400, { detail: 'Invalid backend configuration' });
+    // Optional proxy if an external backend URL is configured
+    const backendBase = (process.env.BACKEND_API_URL || '').trim().replace(/\/+$/, '');
+    if (backendBase) {
+      try {
+        const targetUrl = new URL('/api' + path + (event.rawQuery ? `?${event.rawQuery}` : ''), backendBase);
+        if (targetUrl.protocol !== 'https:' && targetUrl.protocol !== 'http:') {
+          return json(400, { detail: 'Invalid backend configuration' });
+        }
+        const headers = {};
+        if (event.headers?.['content-type']) headers['Content-Type'] = event.headers['content-type'];
+        if (event.headers?.authorization) headers['Authorization'] = event.headers.authorization;
+        if (event.headers?.cookie) headers['Cookie'] = event.headers.cookie;
+
+        const upstream = await fetch(targetUrl.toString(), {
+          method,
+          headers,
+          body: method === 'GET' || method === 'HEAD' ? undefined : event.body,
+        });
+
+        const responseHeaders = {
+          'Content-Type': upstream.headers.get('content-type') || 'application/json',
+        };
+        const setCookie = upstream.headers.get('set-cookie');
+        if (setCookie) responseHeaders['Set-Cookie'] = setCookie;
+
+        return {
+          statusCode: upstream.status,
+          headers: responseHeaders,
+          body: await upstream.text(),
+        };
+      } catch (err) {
+        console.error('Backend proxy error:', err);
+        return json(502, { detail: 'Could not reach the CampusCart server. Please try again.' });
       }
-      const headers = {};
-      if (event.headers?.['content-type']) headers['Content-Type'] = event.headers['content-type'];
-      if (event.headers?.authorization) headers['Authorization'] = event.headers.authorization;
-      if (event.headers?.cookie) headers['Cookie'] = event.headers.cookie;
-
-      const upstream = await fetch(targetUrl.toString(), {
-        method,
-        headers,
-        body: method === 'GET' || method === 'HEAD' ? undefined : event.body,
-      });
-
-      const responseHeaders = {
-        'Content-Type': upstream.headers.get('content-type') || 'application/json',
-      };
-      const setCookie = upstream.headers.get('set-cookie');
-      if (setCookie) responseHeaders['Set-Cookie'] = setCookie;
-
-      return {
-        statusCode: upstream.status,
-        headers: responseHeaders,
-        body: await upstream.text(),
-      };
-    } catch (err) {
-      console.error('Netlify proxy error:', err);
-      return json(502, { detail: 'Could not reach the CampusCart backend server.' });
     }
-  }
 
-  // Standalone Netlify mode: real Gmail SMTP + UPI config + stateless HMAC OTP verification
-  const smtp = getSmtpConfig();
+    const smtp = getSmtpConfig();
 
-  if (path === '/upi' && method === 'GET') {
-    return json(200, {
-      upiId: (process.env.UPI_ID || DEFAULT_UPI_ID).trim(),
-      merchantName: 'CampusCart',
-    });
-  }
-
-  if (path === '/config/status' && method === 'GET') {
-    return json(200, {
-      smtpConfigured: smtp.configured,
-      upiId: (process.env.UPI_ID || DEFAULT_UPI_ID).trim(),
-      mode: 'netlify-standalone',
-    });
-  }
-
-  let body = {};
-  if (event.body) {
-    try {
-      body = JSON.parse(event.body);
-    } catch {
-      return json(400, { detail: 'Invalid request format' });
-    }
-  }
-
-  if ((path === '/auth/forgot' || path === '/auth/resend-verification') && method === 'POST') {
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return json(400, { detail: 'Enter a valid email address' });
-    }
-    const type = path === '/auth/forgot' ? 'RESET' : 'VERIFY';
-    const ttl = type === 'RESET' ? 30 * 60 * 1000 : 24 * 60 * 60 * 1000;
-    try {
-      const result = await sendChallengeEmail(event, email, type, ttl);
-      if (!result.ok) {
-        return json(result.status, { detail: result.detail });
-      }
+    if (path === '/upi' && method === 'GET') {
       return json(200, {
-        message:
-          type === 'RESET'
-            ? `A 6-digit reset code and link have been sent to ${email} from CampusCart.`
-            : `A 6-digit verification code and link have been sent to ${email} from CampusCart.`,
-        email,
-        challenge: result.challenge,
-        mode: 'netlify-standalone',
-      });
-    } catch (err) {
-      console.error('Netlify SMTP send error:', err);
-      return json(502, {
-        detail: 'Could not send email. Verify SMTP_USER and your Gmail App Password (SMTP_PASSWORD) in Netlify.',
+        upiId: (process.env.UPI_ID || DEFAULT_UPI_ID).trim(),
+        merchantName: 'CampusCart',
       });
     }
-  }
 
-  if (path === '/auth/verify-challenge' && method === 'POST') {
-    const key = getSigningKey(smtp);
-    const expectedType = body.type === 'RESET' ? 'RESET' : 'VERIFY';
-    if (typeof body.token === 'string' && body.token.trim()) {
-      const parsed = verifySignedPayload(body.token.trim(), key);
-      if (!parsed || parsed.type !== expectedType) {
-        return json(401, { detail: 'This link is invalid or has expired. Please request a new 6-digit code.' });
+    if (path === '/config/status' && method === 'GET') {
+      return json(200, {
+        smtpConfigured: smtp.configured,
+        upiId: (process.env.UPI_ID || DEFAULT_UPI_ID).trim(),
+        mode: 'standalone',
+      });
+    }
+
+    let body = {};
+    if (event.body) {
+      try {
+        body = JSON.parse(event.body);
+      } catch {
+        return json(400, { detail: 'Invalid request format' });
       }
-      return json(200, { ok: true, email: parsed.email });
     }
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const otp = typeof body.otp === 'string' ? body.otp.replace(/\D/g, '').trim() : '';
-    const parsed = verifySignedPayload(body.challenge, key);
-    if (!parsed || parsed.type !== expectedType || parsed.email !== email || !/^\d{6}$/.test(otp)) {
-      return json(401, { detail: 'Invalid or expired 6-digit code. Please request a new one.' });
-    }
-    const actualHash = Buffer.from(sha256(`${email}:${expectedType}:${otp}`), 'hex');
-    const expectedHash = Buffer.from(String(parsed.otpHash || ''), 'hex');
-    if (actualHash.length !== expectedHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
-      return json(401, { detail: 'Incorrect 6-digit code. Please check your email and try again.' });
-    }
-    return json(200, { ok: true, email });
-  }
 
-  // Signal the CampusCart frontend to use standalone browser persistence on direct Netlify deployments
-  return json(503, {
-    mode: 'netlify-standalone',
-    code: 'USE_LOCAL_STORE',
-    detail: 'Standalone Netlify mode active.',
-  });
+    if ((path === '/auth/forgot' || path === '/auth/resend-verification') && method === 'POST') {
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return json(400, { detail: 'Enter a valid email address' });
+      }
+      const type = path === '/auth/forgot' ? 'RESET' : 'VERIFY';
+      const ttl = type === 'RESET' ? 30 * 60 * 1000 : 24 * 60 * 60 * 1000;
+      try {
+        const result = await sendChallengeEmail(event, email, type, ttl);
+        if (!result.ok) {
+          return json(result.status, { detail: result.detail });
+        }
+        return json(200, {
+          message:
+            type === 'RESET'
+              ? `A 6-digit reset code and link have been sent to ${email} from CampusCart.`
+              : `A 6-digit verification code and link have been sent to ${email} from CampusCart.`,
+          email,
+          challenge: result.challenge,
+          mode: 'standalone',
+        });
+      } catch (err) {
+        console.error('SMTP send error:', err);
+        return json(502, {
+          detail: 'Could not send email. Please check your SMTP_USER and Gmail App Password (SMTP_PASSWORD), then redeploy.',
+        });
+      }
+    }
+
+    if (path === '/auth/verify-challenge' && method === 'POST') {
+      const key = getSigningKey(smtp);
+      const expectedType = body.type === 'RESET' ? 'RESET' : 'VERIFY';
+      if (typeof body.token === 'string' && body.token.trim()) {
+        const parsed = verifySignedPayload(body.token.trim(), key);
+        if (!parsed || parsed.type !== expectedType) {
+          return json(401, { detail: 'This link is invalid or has expired. Please request a new 6-digit code.' });
+        }
+        return json(200, { ok: true, email: parsed.email });
+      }
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const otp = typeof body.otp === 'string' ? body.otp.replace(/\D/g, '').trim() : '';
+      const parsed = verifySignedPayload(body.challenge, key);
+      if (!parsed || parsed.type !== expectedType || parsed.email !== email || !/^\d{6}$/.test(otp)) {
+        return json(401, { detail: 'Invalid or expired 6-digit code. Please request a new one.' });
+      }
+      const actualHash = Buffer.from(sha256(`${email}:${expectedType}:${otp}`), 'hex');
+      const expectedHash = Buffer.from(String(parsed.otpHash || ''), 'hex');
+      if (actualHash.length !== expectedHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
+        return json(401, { detail: 'Incorrect 6-digit code. Please check your email and try again.' });
+      }
+      return json(200, { ok: true, email });
+    }
+
+    return json(503, {
+      mode: 'standalone',
+      code: 'USE_LOCAL_STORE',
+      detail: 'Standalone mode active.',
+    });
+  } catch (err) {
+    console.error('Unhandled API error:', err);
+    return json(500, { detail: 'Something went wrong. Please try again.' });
+  }
 }

@@ -325,7 +325,10 @@ export default function App() {
           <h2 className="mb-4 text-2xl font-bold text-indigo-950">{titleMap[view]}</h2>
 
           {msg && (
-            <p role="status" className={`mb-3 rounded-xl px-3 py-2 text-sm font-medium ${msgColor}`}>
+            <p
+              role="status"
+              className={`mb-3 break-words overflow-hidden rounded-xl px-3 py-2 text-sm font-medium ${msgColor}`}
+            >
               {msg}
             </p>
           )}

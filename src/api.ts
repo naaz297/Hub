@@ -22,6 +22,12 @@ export class ApiError extends Error {
   }
 }
 
+function isHtmlText(text: string, contentType: string): boolean {
+  const ct = contentType.toLowerCase();
+  const trimmed = text.trim().toLowerCase();
+  return ct.includes('text/html') || trimmed.startsWith('<!doctype') || trimmed.startsWith('<html') || trimmed.startsWith('<');
+}
+
 async function runLocal<T>(path: string, method: string, body?: unknown): Promise<T> {
   try {
     return (await localApi(path, method, body)) as T;
@@ -37,7 +43,6 @@ export async function api<T = unknown>(
   body?: unknown,
   retry: boolean = true
 ): Promise<T> {
-  // Always let SMTP email endpoints (/auth/forgot, /auth/resend-verification) and /upi hit Netlify Functions directly
   const forceServer =
     path === '/auth/forgot' || path === '/auth/resend-verification' || path === '/upi' || path === '/config/status';
 
@@ -76,29 +81,47 @@ export async function api<T = unknown>(
     }
   }
 
+  const contentType = res.headers.get('content-type') || '';
   const text = await res.text();
   let data: Record<string, unknown> = {};
+  let parsedAsJson = false;
+
   if (text) {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
+      parsedAsJson = true;
     } catch {
-      // Static host returned HTML fallback instead of JSON
-      if (!forceServer) {
-        netlifyStandalone = true;
-        return runLocal<T>(path, method, body);
-      }
-      data = { detail: text };
+      parsedAsJson = false;
     }
   }
 
-  // Activate standalone Netlify mode only when explicitly signaled by netlify/functions/api.mjs
+  // Never dump raw HTML pages (e.g. host 404/error HTML) into the UI
+  if (!parsedAsJson && isHtmlText(text, contentType)) {
+    if (!forceServer) {
+      netlifyStandalone = true;
+      return runLocal<T>(path, method, body);
+    }
+    if (path === '/upi') {
+      return { upiId: '9134579844@ptyes', merchantName: 'CampusCart' } as T;
+    }
+    throw new ApiError(
+      'Email service is not active yet. Redeploy from GitHub (do not drag-and-drop only dist) and add SMTP_USER, SMTP_PASSWORD, and MAIL_FROM in your site Environment Variables.',
+      res.status || 503,
+      'EMAIL_SERVICE_UNAVAILABLE'
+    );
+  }
+
+  // Activate standalone mode only when explicitly signaled by our serverless function
   if (res.status === 503 && data.code === 'USE_LOCAL_STORE') {
     netlifyStandalone = true;
     return runLocal<T>(path, method, body);
   }
 
   if (!res.ok) {
-    const detail = typeof data.detail === 'string' ? data.detail : `Request failed (${res.status})`;
+    const detail =
+      typeof data.detail === 'string' && data.detail.trim()
+        ? data.detail
+        : `Something went wrong (${res.status}). Please try again.`;
     const code = typeof data.code === 'string' ? data.code : undefined;
     const email = typeof data.email === 'string' ? data.email : undefined;
     throw new ApiError(detail, res.status, code, email);
