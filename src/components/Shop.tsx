@@ -13,12 +13,25 @@ import {
 import { api } from '../api';
 import { catalogue, conditions, seedProducts, subsOf } from '../catalogue';
 import { isAdminUser, updateCloudProfile } from '../cloudStore';
+import {
+  computeSplit,
+  deleteMarketplaceProduct,
+  fetchActiveMarketplaceProducts,
+  fetchCommissionRate,
+  fetchMyPaymentAccount,
+  fetchMySellerProducts,
+  fetchMySellerProfile,
+  saveMarketplaceProduct,
+  toggleSellerProductSold,
+  validateUpiHandle,
+} from '../marketplaceStore';
 import { categoryPhoto, photos } from '../photo';
 import AdminPanel from './AdminPanel';
 import { Checkout, Orders } from './Checkout';
 import ProductDetailModal from './ProductDetailModal';
+import SellerDashboard from './SellerDashboard';
 import banner from '../assets/banner.jpg';
-import type { Order, Product, User } from '../types';
+import type { MarketplaceProductRecord, Order, Product, User } from '../types';
 
 const box = 'rounded-2xl border border-[#eadcd8] bg-white p-4';
 const soft = '!border !border-[#eadcd8] !bg-white !text-[#6e1f35] hover:!bg-[#f6e1e1]';
@@ -49,6 +62,7 @@ const none: Filters = {
 
 interface SellForm {
   id?: number;
+  cloudDocId?: string;
   name: string;
   description: string;
   category: string;
@@ -59,6 +73,7 @@ interface SellForm {
   quantity: string;
   college: string;
   contact: string;
+  sellerUpiId: string;
   sold: boolean;
   images: string[];
 }
@@ -74,6 +89,7 @@ const blankForm = (college: string): SellForm => ({
   quantity: '1',
   college,
   contact: '',
+  sellerUpiId: '',
   sold: false,
   images: [],
 });
@@ -259,7 +275,45 @@ function saveCloudBag(uid: string, bag: CloudBagState) {
   }
 }
 
-function buildCloudProducts(bag: CloudBagState): Product[] {
+function mapCloudProductToUi(
+  rec: MarketplaceProductRecord,
+  uid: string,
+  cartSet: Set<number>,
+  wishSet: Set<number>
+): Product {
+  return {
+    id: rec.numericId,
+    cloudDocId: rec.productId,
+    sellerId: rec.sellerId,
+    storeName: rec.storeName,
+    listingStatus: rec.status,
+    rejectionReason: rec.rejectionReason,
+    name: rec.name,
+    description: rec.description,
+    category: rec.category,
+    sub: rec.sub,
+    price: rec.price,
+    original: rec.original > 0 ? rec.original : null,
+    condition: rec.condition,
+    quantity: rec.quantity,
+    college: rec.college,
+    contact: rec.contact || null,
+    sellerUpiId: rec.sellerUpiId || undefined,
+    seller: rec.storeName || rec.sellerName,
+    images: rec.images || [],
+    sold: rec.sold || rec.status === 'SOLD',
+    mine: rec.sellerId === uid,
+    inCart: cartSet.has(rec.numericId),
+    wished: wishSet.has(rec.numericId),
+    popular: 8,
+  };
+}
+
+function buildCloudProducts(
+  bag: CloudBagState,
+  cloudRecords: MarketplaceProductRecord[] = [],
+  uid = ''
+): Product[] {
   const cartSet = new Set(bag.cartIds);
   const wishSet = new Set(bag.wishIds);
   const base: Product[] = seedProducts.map(p => ({
@@ -282,13 +336,20 @@ function buildCloudProducts(bag: CloudBagState): Product[] {
     wished: wishSet.has(p.id),
     popular: (p.id * 7) % 13,
   }));
+  const seenIds = new Set<string>();
+  const remote: Product[] = [];
+  for (const r of cloudRecords) {
+    if (seenIds.has(r.productId)) continue;
+    seenIds.add(r.productId);
+    remote.push(mapCloudProductToUi(r, uid, cartSet, wishSet));
+  }
   const custom: Product[] = bag.customProducts.map(p => ({
     ...p,
     mine: true,
     inCart: cartSet.has(p.id),
     wished: wishSet.has(p.id),
   }));
-  return [...custom, ...base].sort((a, b) => b.id - a.id);
+  return [...remote, ...custom, ...base].sort((a, b) => b.id - a.id);
 }
 
 interface ShopProps {
@@ -312,6 +373,8 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
   const [profileCollege, setProfileCollege] = useState(user.college || '');
   const [profilePhone, setProfilePhone] = useState(user.phone || '');
   const [profileSaving, setProfileSaving] = useState(false);
+  const [cloudProducts, setCloudProducts] = useState<MarketplaceProductRecord[]>([]);
+  const [commissionRate, setCommissionRate] = useState(2);
 
   useEffect(() => {
     setProfileName(user.fullName);
@@ -321,7 +384,19 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
 
   useEffect(() => {
     if (user.firebaseUid) {
-      setItems(buildCloudProducts(loadCloudBag(user.firebaseUid)));
+      const uid = user.firebaseUid;
+      const bag = loadCloudBag(uid);
+      setItems(buildCloudProducts(bag, [], uid));
+      void Promise.all([
+        fetchActiveMarketplaceProducts(),
+        fetchMySellerProducts(uid).catch(() => [] as MarketplaceProductRecord[]),
+        fetchCommissionRate(),
+      ]).then(([activeList, mineList, rate]) => {
+        const merged = [...mineList, ...activeList];
+        setCloudProducts(merged);
+        setCommissionRate(rate);
+        setItems(buildCloudProducts(loadCloudBag(uid), merged, uid));
+      });
       return;
     }
     api<Product[]>('/products')
@@ -346,6 +421,36 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
       } else if (prodMatch) {
         const id = Number(prodMatch[1]);
         const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+        const cloudMatch = cloudProducts.find(x => x.numericId === id && x.sellerId === user.firebaseUid);
+        if (cloudMatch) {
+          try {
+            if (method === 'DELETE') {
+              await deleteMarketplaceProduct(cloudMatch.productId);
+              const nextCloud = cloudProducts.filter(x => x.productId !== cloudMatch.productId);
+              setCloudProducts(nextCloud);
+              const updated = buildCloudProducts(bag, nextCloud, user.firebaseUid);
+              setItems(updated);
+              if (detailProduct) setDetailProduct(null);
+              return;
+            } else if (method === 'PUT') {
+              const nextSold = Boolean(b.sold);
+              await toggleSellerProductSold(cloudMatch.productId, nextSold);
+              const nextCloud = cloudProducts.map(x =>
+                x.productId === cloudMatch.productId
+                  ? { ...x, sold: nextSold, status: (nextSold ? 'SOLD' : 'ACTIVE') as MarketplaceProductRecord['status'] }
+                  : x
+              );
+              setCloudProducts(nextCloud);
+              const updated = buildCloudProducts(bag, nextCloud, user.firebaseUid);
+              setItems(updated);
+              if (detailProduct) setDetailProduct(updated.find(x => x.id === detailProduct.id) || null);
+              return;
+            }
+          } catch (err) {
+            setMsg(err instanceof Error ? err.message : 'Could not update cloud listing');
+            return;
+          }
+        }
         if (method === 'DELETE') {
           bag.customProducts = bag.customProducts.filter(x => x.id !== id);
         } else if (method === 'PUT') {
@@ -355,7 +460,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
         }
       }
       saveCloudBag(user.firebaseUid, bag);
-      const updated = buildCloudProducts(bag);
+      const updated = buildCloudProducts(bag, cloudProducts, user.firebaseUid);
       setItems(updated);
       if (detailProduct) {
         setDetailProduct(updated.find(x => x.id === detailProduct.id) || null);
@@ -380,7 +485,17 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
     setBuyQuantities(qtyMap);
     setPage(p);
     setMsg('');
-    if (p !== 'sell') setForm(blankForm(user.college));
+    if (p !== 'sell') {
+      setForm(blankForm(user.college));
+    } else if (user.firebaseUid && !form.id && !form.sellerUpiId) {
+      void fetchMyPaymentAccount(user.firebaseUid)
+        .then(acct => {
+          if (acct?.upiId) {
+            setForm(prev => (prev.id || prev.sellerUpiId ? prev : { ...prev, sellerUpiId: acct.upiId }));
+          }
+        })
+        .catch(() => {});
+    }
     setDetailProduct(null);
     scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -407,6 +522,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
     setDetailProduct(null);
     setForm({
       id: p.id,
+      cloudDocId: p.cloudDocId,
       name: p.name,
       description: p.description,
       category: p.category,
@@ -417,6 +533,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
       quantity: String(p.quantity),
       college: p.college,
       contact: p.contact || '',
+      sellerUpiId: p.sellerUpiId || '',
       sold: p.sold,
       images: p.images || [],
     });
@@ -449,41 +566,58 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
 
   async function publish(e: FormEvent) {
     e.preventDefault();
-    if (user.firebaseUid) {
-      const bag = loadCloudBag(user.firebaseUid);
-      const nextId = form.id || Math.max(1000, ...bag.customProducts.map(x => x.id)) + 1;
-      const entry: Product = {
-        id: nextId,
-        name: form.name.trim().slice(0, 120),
-        description: form.description.trim().slice(0, 1000),
-        category: form.category,
-        sub: form.sub,
-        price: Math.max(1, Number(form.price) || 1),
-        original: form.original ? Number(form.original) : null,
-        condition: form.condition,
-        quantity: Math.max(1, Number(form.quantity) || 1),
-        college: form.college.trim() || user.college,
-        contact: form.contact.trim() || null,
-        seller: user.fullName,
-        images: form.images.slice(0, 4),
-        sold: form.sold,
-        mine: true,
-        inCart: false,
-        wished: false,
-        popular: 5,
-      };
-      bag.customProducts = form.id
-        ? bag.customProducts.map(x => (x.id === form.id ? entry : x))
-        : [entry, ...bag.customProducts];
-      saveCloudBag(user.firebaseUid, bag);
-      setItems(buildCloudProducts(bag));
-      go(form.id ? 'me' : 'buy');
-      setMsg(form.id ? 'Listing updated.' : 'Your listing is live on the Buy page.');
+    const cleanSellerUpi = form.sellerUpiId.trim();
+    if (cleanSellerUpi && !validateUpiHandle(cleanSellerUpi)) {
+      setMsg('Enter a valid Seller UPI ID (e.g. yourname@paytm or yourname@oksbi)');
       return;
+    }
+    if (user.firebaseUid) {
+      const uid = user.firebaseUid;
+      try {
+        const sellerProfile = await fetchMySellerProfile(uid);
+        const savedRecord = await saveMarketplaceProduct({
+          existingDocId: form.cloudDocId,
+          numericId: form.id,
+          sellerId: uid,
+          sellerName: user.fullName,
+          storeName: sellerProfile?.storeName || user.fullName,
+          name: form.name,
+          description: form.description,
+          category: form.category,
+          sub: form.sub,
+          price: Number(form.price) || 1,
+          original: form.original ? Number(form.original) : 0,
+          condition: form.condition,
+          quantity: Math.max(1, Number(form.quantity) || 1),
+          college: form.college.trim() || user.college,
+          contact: form.contact.trim(),
+          sellerUpiId: cleanSellerUpi || undefined,
+          images: form.images,
+          sold: form.sold,
+          isAdmin: showAdmin,
+        });
+        const nextCloud = [
+          savedRecord,
+          ...cloudProducts.filter(x => x.productId !== savedRecord.productId),
+        ];
+        setCloudProducts(nextCloud);
+        setItems(buildCloudProducts(loadCloudBag(uid), nextCloud, uid));
+        go('me');
+        setMsg(
+          showAdmin
+            ? 'Listing published and live on CampusCart!'
+            : 'Listing submitted! Status: Pending admin approval.'
+        );
+        return;
+      } catch (err) {
+        setMsg(err instanceof Error ? err.message : 'Could not save listing to cloud marketplace.');
+        return;
+      }
     }
 
     const body = {
       ...form,
+      sellerUpiId: cleanSellerUpi,
       price: Number(form.price),
       original: form.original ? Number(form.original) : 0,
       quantity: Math.max(1, Number(form.quantity) || 1),
@@ -973,12 +1107,35 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
                 />
               </label>
             </div>
+            <label className="text-sm font-medium">
+              <span className="mb-1 block">
+                Your UPI ID (to receive {100 - commissionRate}% directly from buyer)
+              </span>
+              <input
+                value={form.sellerUpiId}
+                onChange={e => setField('sellerUpiId', e.target.value)}
+                placeholder="e.g. 9876543210@paytm or name@oksbi"
+              />
+              <span className="mt-1 block text-xs font-normal text-[#6b5c60]">
+                Buyers pay {100 - commissionRate}% straight to this UPI ID and {commissionRate}% CampusCart commission separately at checkout.
+              </span>
+            </label>
             {pick(
               form.sold ? 'sold' : 'open',
               v => setField('sold', v === 'sold'),
               [['open', 'Available'], ['sold', 'Sold']],
               'Availability'
             )}
+            {Number(form.price) > 0 && (() => {
+              const split = computeSplit(Number(form.price), commissionRate);
+              return (
+                <p className="rounded-xl border border-[#eadcd8] bg-[#fdf9f6] px-3 py-2 text-xs text-[#463b3e] tabular-nums">
+                  Price <b>₹{split.grossAmount}</b> → Seller UPI ({100 - split.commissionRate}%):{' '}
+                  <b className="text-green-700">₹{split.sellerAmount}</b> · CampusCart Commission ({split.commissionRate}%):{' '}
+                  <b>₹{split.commissionAmount}</b>
+                </p>
+              );
+            })()}
             <p className="text-sm text-[#6b5c60]">Seller: <b>{user.fullName}</b></p>
             <button type="submit" className="min-h-[46px] text-base">
               {form.id ? 'Save changes' : 'Publish listing'}
@@ -1002,7 +1159,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
                 const orderedIds = new Set(order.lineItems.map(i => i.productId));
                 bag.cartIds = bag.cartIds.filter(id => !orderedIds.has(id));
                 saveCloudBag(user.firebaseUid, bag);
-                setItems(buildCloudProducts(bag));
+                setItems(buildCloudProducts(bag, cloudProducts, user.firebaseUid));
               } else {
                 const refreshed = await api<Product[]>('/products');
                 setItems(refreshed);
@@ -1100,6 +1257,13 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
                     </button>
                   )}
                 </div>
+              )}
+              {page === 'me' && (
+                <SellerDashboard
+                  user={user}
+                  onStartSelling={() => go('sell')}
+                  onMessage={setMsg}
+                />
               )}
               {page === 'me' && <Orders user={user} />}
             </section>

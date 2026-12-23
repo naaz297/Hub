@@ -5,6 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import { seedProducts } from './src/catalogue.ts';
+import {
+  calculateCommissionSplit,
+  isValidUpiId,
+  registerMarketplaceRoutes,
+  type EncryptedPaymentRecord,
+  type GatewayTransactionLog,
+} from './server/marketplace.ts';
 
 type PaymentMethod = 'COD' | 'UPI' | 'PAYTM';
 
@@ -43,6 +50,7 @@ interface StoredProduct {
   quantity: number;
   college: string;
   contact: string | null;
+  sellerUpiId?: string;
   images: string[];
   sold: boolean;
   active: boolean;
@@ -78,6 +86,11 @@ interface StoredOrder {
   deliveryAddress?: StoredDeliveryAddress;
   utr: string | null;
   upiId: string | null;
+  sellerUpiId?: string | null;
+  commissionRate?: number;
+  commissionAmount?: number;
+  commissionUtr?: string | null;
+  sellerAmount?: number;
   lineItems: StoredOrderItem[];
   createdAt: string;
 }
@@ -92,10 +105,15 @@ interface DbState {
   carts: Array<{ userId: number; productId: number }>;
   wishlists: Array<{ userId: number; productId: number }>;
   orders: StoredOrder[];
+  commissionRate: number;
+  sellerPayments: Record<string, EncryptedPaymentRecord>;
+  gatewayTransactions: GatewayTransactionLog[];
+  processedWebhookEvents: string[];
 }
 
 interface AuthRequest extends Request {
   authUserId?: number;
+  authRole?: string;
 }
 
 const PORT = Number(process.env.PORT || 3000);
@@ -104,6 +122,7 @@ const DATA_FILE = path.resolve(DATA_DIR, 'campuscart.json');
 const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 const REFRESH_COOKIE = 'cc_refresh';
 const DEFAULT_UPI_ID = '9134579844@ptyes';
+const DEFAULT_SENDER_EMAIL = 'naazparween942@gmail.com';
 
 function getUpiId(): string {
   return process.env.UPI_ID?.trim() || DEFAULT_UPI_ID;
@@ -117,7 +136,7 @@ function getSmtpConfig() {
     process.env.MAIL_USERNAME ||
     process.env.GMAIL_USER ||
     process.env.EMAIL_USER ||
-    ''
+    DEFAULT_SENDER_EMAIL
   ).trim();
   const pass = (
     process.env.SMTP_PASSWORD ||
@@ -126,7 +145,7 @@ function getSmtpConfig() {
     process.env.GMAIL_APP_PASSWORD ||
     ''
   ).replace(/\s+/g, '');
-  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user).trim();
+  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user || DEFAULT_SENDER_EMAIL).trim();
   const missing: string[] = [];
   if (!user) missing.push('SMTP_USER');
   if (!pass) missing.push('SMTP_PASSWORD');
@@ -184,6 +203,10 @@ function createInitialState(): DbState {
     carts: [],
     wishlists: [],
     orders: [],
+    commissionRate: Math.min(50, Math.max(0, Number(process.env.DEFAULT_COMMISSION_RATE || 2))),
+    sellerPayments: {},
+    gatewayTransactions: [],
+    processedWebhookEvents: [],
   };
 }
 
@@ -215,6 +238,14 @@ function loadDb(): DbState {
       carts: Array.isArray(parsed.carts) ? parsed.carts.filter(c => validProductIds.has(c.productId)) : [],
       wishlists: Array.isArray(parsed.wishlists) ? parsed.wishlists.filter(w => validProductIds.has(w.productId)) : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      commissionRate:
+        typeof parsed.commissionRate === 'number' && parsed.commissionRate >= 0 && parsed.commissionRate <= 50
+          ? parsed.commissionRate
+          : Math.min(50, Math.max(0, Number(process.env.DEFAULT_COMMISSION_RATE || 2))),
+      sellerPayments:
+        parsed.sellerPayments && typeof parsed.sellerPayments === 'object' ? parsed.sellerPayments : {},
+      gatewayTransactions: Array.isArray(parsed.gatewayTransactions) ? parsed.gatewayTransactions : [],
+      processedWebhookEvents: Array.isArray(parsed.processedWebhookEvents) ? parsed.processedWebhookEvents : [],
     };
   } catch (err) {
     console.error('Failed to load DB, initializing fresh state:', err);
@@ -490,7 +521,7 @@ async function sendAuthEmail(
   });
 
   await transporter.sendMail({
-    from: `"CampusCart" <${smtp.from}>`,
+    from: `"Naaz Parween (CampusCart)" <${smtp.from}>`,
     replyTo: smtp.from,
     to: user.email,
     subject: `${subject} — Code: ${otp}`,
@@ -559,6 +590,7 @@ function listProductsForUser(userId: number) {
       college: p.college,
       contact: p.contact,
       seller: p.seller,
+      sellerUpiId: p.sellerUpiId || undefined,
       images: p.images || [],
       sold: p.sold || p.quantity <= 0,
       mine: p.sellerId === userId,
@@ -583,17 +615,52 @@ function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
     return;
   }
   const userId = verifyAccessToken(header.slice(7).trim());
-  if (!userId || !db.users.some(u => u.id === userId)) {
+  const user = db.users.find(u => u.id === userId);
+  if (!userId || !user) {
     res.status(401).json({ detail: 'Session expired. Please log in again.' });
     return;
   }
   req.authUserId = userId;
+  req.authRole = user.email.toLowerCase() === DEFAULT_SENDER_EMAIL ? 'ADMIN' : user.role;
+  next();
+}
+
+function requireAdmin(req: AuthRequest, res: Response, next: NextFunction) {
+  if (req.authRole !== 'ADMIN') {
+    res.status(403).json({ detail: 'Admin access required' });
+    return;
+  }
   next();
 }
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '8mb' }));
+app.use(
+  express.json({
+    limit: '8mb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  })
+);
+
+registerMarketplaceRoutes(
+  app,
+  {
+    get commissionRate() {
+      return db.commissionRate;
+    },
+    set commissionRate(val: number) {
+      db.commissionRate = val;
+    },
+    sellerPayments: db.sellerPayments,
+    gatewayTransactions: db.gatewayTransactions,
+    processedWebhookEvents: db.processedWebhookEvents,
+    save: saveDb,
+  },
+  requireAuth,
+  requireAdmin
+);
 
 // Public config status (never returns any secret values)
 app.get('/api/config/status', (_req, res) => {
@@ -886,6 +953,11 @@ app.post('/api/products', requireAuth, (req: AuthRequest, res) => {
   const condition = typeof b.condition === 'string' ? b.condition.trim() : 'Good';
   const college = typeof b.college === 'string' ? b.college.trim() : user.college;
   const contact = typeof b.contact === 'string' && b.contact.trim() ? b.contact.trim().slice(0, 100) : null;
+  const rawSellerUpi = typeof b.sellerUpiId === 'string' ? b.sellerUpiId.trim().slice(0, 100) : '';
+  if (rawSellerUpi && !isValidUpiId(rawSellerUpi)) {
+    res.status(400).json({ detail: 'Enter a valid Seller UPI ID (e.g. name@paytm)' });
+    return;
+  }
   const price = Math.round(Number(b.price));
   const original = b.original ? Math.round(Number(b.original)) : null;
   const quantity = Math.max(1, Math.round(Number(b.quantity) || 1));
@@ -920,6 +992,7 @@ app.post('/api/products', requireAuth, (req: AuthRequest, res) => {
     quantity,
     college,
     contact,
+    ...(rawSellerUpi ? { sellerUpiId: rawSellerUpi } : {}),
     images,
     sold: Boolean(b.sold),
     active: true,
@@ -956,6 +1029,14 @@ app.put('/api/products/:id', requireAuth, (req: AuthRequest, res) => {
     product.quantity = Math.max(1, Math.round(Number(b.quantity) || 1));
     product.college = typeof b.college === 'string' ? b.college.trim() : product.college;
     product.contact = typeof b.contact === 'string' && b.contact.trim() ? b.contact.trim().slice(0, 100) : null;
+    if (typeof b.sellerUpiId === 'string') {
+      const nextUpi = b.sellerUpiId.trim().slice(0, 100);
+      if (nextUpi && !isValidUpiId(nextUpi)) {
+        res.status(400).json({ detail: 'Enter a valid Seller UPI ID (e.g. name@paytm)' });
+        return;
+      }
+      product.sellerUpiId = nextUpi || undefined;
+    }
     product.sold = Boolean(b.sold);
     if (Array.isArray(b.images)) {
       product.images = b.images.map(sanitizeImageDataUrl).filter((x: string | null): x is string => Boolean(x)).slice(0, 4);
@@ -1026,17 +1107,10 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
   }
 
   const utr = typeof b.utr === 'string' ? b.utr.trim() : '';
+  const commissionUtr = typeof b.commissionUtr === 'string' ? b.commissionUtr.trim() : '';
   const upiId = getUpiId();
-  if (method === 'UPI' || method === 'PAYTM') {
-    if (!/^\d{12}$/.test(utr)) {
-      res.status(400).json({ detail: `Complete the ${method} payment and enter the 12-digit UTR number` });
-      return;
-    }
-    if (db.orders.some(o => o.utr && o.utr === utr)) {
-      res.status(400).json({ detail: 'This 12-digit UTR number has already been used' });
-      return;
-    }
-  }
+  const isUtrUsed = (val: string) =>
+    Boolean(val) && db.orders.some(o => (o.utr && o.utr === val) || (o.commissionUtr && o.commissionUtr === val));
 
   let formattedAddress = typeof b.address === 'string' ? b.address.trim() : '';
   let deliveryAddress: StoredDeliveryAddress | undefined;
@@ -1113,6 +1187,47 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
   }
 
   const total = lineItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const split = calculateCommissionSplit(total, db.commissionRate);
+  const uniqueSellerUpis = Array.from(
+    new Set(candidates.map(p => (p.sellerUpiId || '').trim()).filter(Boolean))
+  );
+  const sellerUpiId = uniqueSellerUpis.length === 1 && isValidUpiId(uniqueSellerUpis[0]) ? uniqueSellerUpis[0] : '';
+  const isSplitUpi =
+    Boolean(sellerUpiId) &&
+    sellerUpiId.toLowerCase() !== upiId.toLowerCase() &&
+    split.commissionAmount > 0;
+
+  if (method === 'UPI' || method === 'PAYTM') {
+    if (!/^\d{12}$/.test(utr)) {
+      res.status(400).json({
+        detail: isSplitUpi
+          ? `Complete Step 1 (seller ${method} payment) and enter the 12-digit UTR number`
+          : `Complete the ${method} payment and enter the 12-digit UTR number`,
+      });
+      return;
+    }
+    if (isUtrUsed(utr)) {
+      res.status(400).json({ detail: 'This 12-digit UTR number has already been used' });
+      return;
+    }
+    if (isSplitUpi) {
+      if (!/^\d{12}$/.test(commissionUtr)) {
+        res.status(400).json({
+          detail: `Complete Step 2 (CampusCart ${split.commissionRate}% commission payment) and enter the 12-digit UTR number`,
+        });
+        return;
+      }
+      if (commissionUtr === utr) {
+        res.status(400).json({ detail: 'Seller UTR and Commission UTR must be different transactions' });
+        return;
+      }
+      if (isUtrUsed(commissionUtr)) {
+        res.status(400).json({ detail: 'This 12-digit Commission UTR number has already been used' });
+        return;
+      }
+    }
+  }
+
   const status = method === 'COD' ? 'PLACED' : 'PAYMENT_SUBMITTED';
 
   // Decrement stock & clear from cart
@@ -1135,6 +1250,11 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
     deliveryAddress,
     utr: method === 'COD' ? null : utr,
     upiId: method === 'COD' ? null : upiId,
+    sellerUpiId: method === 'COD' ? null : sellerUpiId || null,
+    commissionRate: split.commissionRate,
+    commissionAmount: split.commissionAmount,
+    commissionUtr: method === 'COD' || !isSplitUpi ? null : commissionUtr,
+    sellerAmount: split.sellerAmount,
     lineItems,
     createdAt: new Date().toISOString(),
   };

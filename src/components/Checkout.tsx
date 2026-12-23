@@ -16,8 +16,15 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { createCloudOrder, listMyCloudOrders } from '../cloudStore';
+import {
+  computeSplit,
+  createRefundRequest,
+  createSettlementRecord,
+  fetchCommissionRate,
+  sendNotification,
+} from '../marketplaceStore';
 import { photos } from '../photo';
-import type { DeliveryAddress, Order, PaymentMethod, Product, User } from '../types';
+import type { DeliveryAddress, GatewayConfigStatus, Order, PaymentMethod, Product, User } from '../types';
 
 const box = 'rounded-2xl border border-[#eadcd8] bg-white p-4 sm:p-5';
 const DEFAULT_UPI_ID = '9134579844@ptyes';
@@ -42,6 +49,7 @@ const INDIAN_STATES = [
 function paymentLabel(method: PaymentMethod): string {
   if (method === 'COD') return 'Cash on Delivery';
   if (method === 'PAYTM') return 'Paytm (UPI / Wallet)';
+  if (method === 'GATEWAY') return 'Paytm Payment Gateway';
   return 'UPI (PhonePe / GPay / BHIM)';
 }
 
@@ -98,10 +106,18 @@ export function Checkout({
   const [method, setMethod] = useState<PaymentMethod>('COD');
   const [upiId, setUpiId] = useState<string>(DEFAULT_UPI_ID);
   const [qr, setQr] = useState<string>('');
+  const [sellerQr, setSellerQr] = useState<string>('');
+  const [commQr, setCommQr] = useState<string>('');
   const [utr, setUtr] = useState<string>('');
+  const [commissionUtr, setCommissionUtr] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [copiedSeller, setCopiedSeller] = useState(false);
+  const [copiedComm, setCopiedComm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+  const [commissionRate, setCommissionRate] = useState(2);
+  const [gatewayCfg, setGatewayCfg] = useState<GatewayConfigStatus | null>(null);
+  const [idempotencyKey] = useState(() => `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
 
   useEffect(() => {
     api<{ upiId?: string }>('/upi')
@@ -111,6 +127,10 @@ export function Checkout({
       .catch(() => {
         setUpiId(DEFAULT_UPI_ID);
       });
+    void fetchCommissionRate().then(setCommissionRate);
+    api<GatewayConfigStatus>('/marketplace/config')
+      .then(cfg => setGatewayCfg(cfg))
+      .catch(() => setGatewayCfg(null));
   }, []);
 
   const qtyOf = (p: Product) => quantities[p.id] || 1;
@@ -118,21 +138,42 @@ export function Checkout({
   const total = items.reduce((sum, p) => sum + p.price * qtyOf(p), 0);
   const mrp = items.reduce((sum, p) => sum + Math.max(p.original || 0, p.price) * qtyOf(p), 0);
   const discount = Math.max(0, mrp - total);
+  const split = computeSplit(total, commissionRate);
+  const primarySellerId = items[0]?.sellerId || '';
+  const primarySellerName = items[0]?.storeName || items[0]?.seller || 'CampusCart Store';
+  const uniqueSellerUpis = Array.from(
+    new Set(items.map(p => (p.sellerUpiId || '').trim()).filter(Boolean))
+  );
+  const primarySellerUpi = uniqueSellerUpis.length === 1 ? uniqueSellerUpis[0] : '';
+  const isSplitUpi = Boolean(
+    primarySellerUpi &&
+      primarySellerUpi.toLowerCase() !== upiId.toLowerCase() &&
+      split.commissionAmount > 0
+  );
 
-  const upiLink = `upi://pay?pa=${encodeURIComponent(upiId).replace('%40', '@')}&pn=CampusCart&am=${total}&cu=INR&tn=${encodeURIComponent('CampusCart Order')}`;
-  const paytmLink = `paytmmp://pay?pa=${encodeURIComponent(upiId).replace('%40', '@')}&pn=CampusCart&am=${total}&cu=INR&tn=${encodeURIComponent('CampusCart Order')}`;
+  const encAdminUpi = encodeURIComponent(upiId).replace('%40', '@');
+  const encSellerUpi = encodeURIComponent(primarySellerUpi).replace('%40', '@');
+  const upiLink = `upi://pay?pa=${encAdminUpi}&pn=CampusCart&am=${total}&cu=INR&tn=${encodeURIComponent('CampusCart Order')}`;
+  const paytmLink = `paytmmp://pay?pa=${encAdminUpi}&pn=CampusCart&am=${total}&cu=INR&tn=${encodeURIComponent('CampusCart Order')}`;
+  const sellerUpiLink = `upi://pay?pa=${encSellerUpi}&pn=${encodeURIComponent(primarySellerName)}&am=${split.sellerAmount}&cu=INR&tn=${encodeURIComponent('CampusCart Seller Payment')}`;
+  const sellerPaytmLink = `paytmmp://pay?pa=${encSellerUpi}&pn=${encodeURIComponent(primarySellerName)}&am=${split.sellerAmount}&cu=INR&tn=${encodeURIComponent('CampusCart Seller Payment')}`;
+  const commUpiLink = `upi://pay?pa=${encAdminUpi}&pn=CampusCart&am=${split.commissionAmount}&cu=INR&tn=${encodeURIComponent(`CampusCart ${split.commissionRate}% Commission`)}`;
+  const commPaytmLink = `paytmmp://pay?pa=${encAdminUpi}&pn=CampusCart&am=${split.commissionAmount}&cu=INR&tn=${encodeURIComponent(`CampusCart ${split.commissionRate}% Commission`)}`;
 
   useEffect(() => {
-    if ((method === 'UPI' || method === 'PAYTM') && upiId && total > 0) {
-      QRCode.toDataURL(upiLink, {
-        width: 240,
-        margin: 1,
-        color: { dark: '#2b2628', light: '#ffffff' },
-      })
-        .then(setQr)
-        .catch(() => setQr(''));
+    if (!(method === 'UPI' || method === 'PAYTM') || total <= 0) return;
+    const opts = {
+      width: 240,
+      margin: 1,
+      color: { dark: '#2b2628', light: '#ffffff' },
+    };
+    if (isSplitUpi) {
+      QRCode.toDataURL(sellerUpiLink, opts).then(setSellerQr).catch(() => setSellerQr(''));
+      QRCode.toDataURL(commUpiLink, opts).then(setCommQr).catch(() => setCommQr(''));
+    } else if (upiId) {
+      QRCode.toDataURL(upiLink, opts).then(setQr).catch(() => setQr(''));
     }
-  }, [upiLink, method, upiId, total]);
+  }, [upiLink, sellerUpiLink, commUpiLink, isSplitUpi, method, upiId, total]);
 
   const setAddrField = <K extends keyof DeliveryAddress>(key: K, val: DeliveryAddress[K]) => {
     setAddress(prev => ({ ...prev, [key]: val }));
@@ -143,13 +184,13 @@ export function Checkout({
     setQuantities(prev => ({ ...prev, [p.id]: next }));
   };
 
-  const copyUpi = async () => {
+  const copyText = async (text: string, onDone: (v: boolean) => void) => {
     try {
-      await navigator.clipboard.writeText(upiId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      onDone(true);
+      setTimeout(() => onDone(false), 2000);
     } catch {
-      fail('Copy failed. Please copy manually: ' + upiId);
+      fail('Copy failed. Please copy manually: ' + text);
     }
   };
 
@@ -197,8 +238,29 @@ export function Checkout({
       setStep('review');
       return;
     }
-    if ((method === 'UPI' || method === 'PAYTM') && !/^\d{12}$/.test(utr.trim())) {
-      fail(`Pay ₹${total} to ${upiId} first, then enter the 12-digit UTR number`);
+    if (method === 'UPI' || method === 'PAYTM') {
+      if (isSplitUpi) {
+        if (!/^\d{12}$/.test(utr.trim())) {
+          fail(`Step 1: Pay ₹${split.sellerAmount} to seller (${primarySellerUpi}) and enter the 12-digit UTR number`);
+          return;
+        }
+        if (!/^\d{12}$/.test(commissionUtr.trim())) {
+          fail(`Step 2: Pay ₹${split.commissionAmount} (${split.commissionRate}% commission) to ${upiId} and enter the 12-digit UTR number`);
+          return;
+        }
+        if (commissionUtr.trim() === utr.trim()) {
+          fail('Seller UTR and Commission UTR must be two separate payment transactions');
+          return;
+        }
+      } else if (!/^\d{12}$/.test(utr.trim())) {
+        fail(`Pay ₹${total} to ${upiId} first, then enter the 12-digit UTR number`);
+        return;
+      }
+    }
+    if (method === 'GATEWAY' && !gatewayCfg?.gatewayConfigured) {
+      fail(
+        'Paytm Payment Gateway keys (PAYTM_MID & PAYTM_MERCHANT_KEY) are not added on the server yet. Please use Paytm (UPI / Wallet) QR + 12-digit UTR or Cash on Delivery.'
+      );
       return;
     }
     setBusy(true);
@@ -212,10 +274,27 @@ export function Checkout({
           name: p.name,
           price: p.price,
           quantity: qtyOf(p),
+          sellerId: p.sellerId,
+          sellerName: p.storeName || p.seller,
         }));
         const itemsSummary = lineItems
           .map(i => (i.quantity > 1 ? `${i.name} × ${i.quantity}` : i.name))
           .join(', ');
+
+        let gatewayOrderId: string | undefined;
+        if (method === 'GATEWAY') {
+          const gwOrder = await api<{ gatewayOrderId: string }>('/payments/create-order', 'POST', {
+            orderNumber: `CC-${Date.now().toString(36).toUpperCase()}`,
+            sellerId: primarySellerId || 'CAMPUSCART_PLATFORM',
+            buyerId: user.firebaseUid,
+            amount: total,
+            idempotencyKey,
+            customerPhone: address.phone.trim(),
+            customerEmail: user.email,
+          });
+          gatewayOrderId = gwOrder.gatewayOrderId;
+        }
+
         order = await createCloudOrder({
           user,
           customerName: address.fullName.trim(),
@@ -225,17 +304,51 @@ export function Checkout({
           lineItems,
           total,
           method,
-          utr: method === 'COD' ? '' : utr.trim(),
+          utr: method === 'COD' || method === 'GATEWAY' ? '' : utr.trim(),
           upiId,
+          sellerId: primarySellerId || undefined,
+          sellerName: primarySellerName,
+          sellerUpiId: primarySellerUpi || undefined,
+          commissionRate: split.commissionRate,
+          commissionAmount: split.commissionAmount,
+          commissionUtr:
+            method === 'COD' || method === 'GATEWAY' || !isSplitUpi ? undefined : commissionUtr.trim(),
+          sellerAmount: split.sellerAmount,
+          gatewayOrderId,
+          idempotencyKey,
         });
+
+        await createSettlementRecord({
+          orderId: String(order.id),
+          orderNumber: order.orderNumber || String(order.id),
+          buyerId: user.firebaseUid,
+          sellerId: primarySellerId || 'CAMPUSCART_PLATFORM',
+          sellerName: primarySellerName,
+          grossAmount: total,
+          commissionRate: split.commissionRate,
+          paymentMethod: method,
+          paymentStatus: 'PENDING',
+        }).catch(() => {});
+
+        if (primarySellerId && primarySellerId !== user.firebaseUid) {
+          await sendNotification({
+            recipientId: primarySellerId,
+            senderId: user.firebaseUid,
+            type: 'ORDER_PLACED',
+            title: `New Order (${order.orderNumber || order.id})`,
+            message: `${address.fullName.trim()} ordered ${itemsSummary}. Gross ₹${total} · Payout ₹${split.sellerAmount} (after ${split.commissionRate}% fee).`,
+            orderNumber: order.orderNumber || String(order.id),
+          });
+        }
       } else {
         order = await api<Order>('/orders', 'POST', {
-          method,
+          method: method === 'GATEWAY' ? 'UPI' : method,
           address: formattedAddress,
           deliveryAddress: address,
           productId,
           quantities,
           utr: method === 'COD' ? null : utr.trim(),
+          commissionUtr: method === 'COD' || !isSplitUpi ? null : commissionUtr.trim(),
         });
       }
       setPlacedOrder(order);
@@ -284,8 +397,18 @@ export function Checkout({
             </div>
             {placedOrder.utr && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[#6b5c60]">UTR / Ref ID</span>
+                <span className="text-[#6b5c60]">
+                  {placedOrder.commissionUtr ? 'Seller UTR (Ref 1)' : 'UTR / Ref ID'}
+                </span>
                 <span className="font-mono font-semibold text-[#2b2628]">{placedOrder.utr}</span>
+              </div>
+            )}
+            {placedOrder.commissionUtr && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[#6b5c60]">
+                  Commission ({placedOrder.commissionRate ?? commissionRate}%) UTR
+                </span>
+                <span className="font-mono font-semibold text-[#2b2628]">{placedOrder.commissionUtr}</span>
               </div>
             )}
             <div className="border-t border-[#eadcd8] pt-2.5">
@@ -314,7 +437,9 @@ export function Checkout({
             <span>
               {placedOrder.method === 'COD'
                 ? 'Pay cash when your order is delivered.'
-                : `Payment to ${placedOrder.upiId || upiId} will be verified shortly.`}
+                : placedOrder.commissionUtr && placedOrder.sellerUpiId
+                  ? `Both payments (${placedOrder.sellerUpiId} & ${placedOrder.upiId || upiId}) will be verified shortly.`
+                  : `Payment to ${placedOrder.upiId || upiId} will be verified shortly.`}
             </span>
           </p>
 
@@ -627,7 +752,11 @@ export function Checkout({
                   <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[#6e1f35]" />
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-[#2b2628]">UPI (PhonePe / GPay / BHIM)</p>
-                    <p className="break-all text-xs text-[#6b5c60]">Instant transfer to <b>{upiId}</b></p>
+                    <p className="break-all text-xs text-[#6b5c60]">
+                      {isSplitUpi
+                        ? `Split: ₹${split.sellerAmount} to seller (${primarySellerUpi}) + ₹${split.commissionAmount} (${split.commissionRate}%) to ${upiId}`
+                        : <>Instant transfer to <b>{upiId}</b></>}
+                    </p>
                   </div>
                   <b className="shrink-0 text-sm text-[#6e1f35] tabular-nums">₹{total}</b>
                 </label>
@@ -647,12 +776,154 @@ export function Checkout({
                   <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#0070ba]" />
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-[#2b2628]">Paytm (UPI / Wallet)</p>
-                    <p className="break-all text-xs text-[#6b5c60]">Pay directly via Paytm to <b>{upiId}</b></p>
+                    <p className="break-all text-xs text-[#6b5c60]">
+                      {isSplitUpi
+                        ? `Split: ₹${split.sellerAmount} to seller + ₹${split.commissionAmount} (${split.commissionRate}%) to ${upiId}`
+                        : <>Pay directly via Paytm to <b>{upiId}</b></>}
+                    </p>
                   </div>
                   <b className="shrink-0 text-sm text-[#6e1f35] tabular-nums">₹{total}</b>
                 </label>
 
-                {(method === 'UPI' || method === 'PAYTM') && (
+                {gatewayCfg?.gatewayConfigured && (
+                  <label
+                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-3.5 transition ${
+                      method === 'GATEWAY' ? 'border-[#6e1f35] bg-[#fdf5f2]' : 'border-[#eadcd8] bg-white hover:bg-[#fdf9f6]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      className="mt-1 !w-auto shrink-0 accent-[#6e1f35]"
+                      checked={method === 'GATEWAY'}
+                      onChange={() => setMethod('GATEWAY')}
+                    />
+                    <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#6e1f35]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-[#2b2628]">Paytm Payment Gateway (Verified)</p>
+                      <p className="text-xs text-[#6b5c60]">
+                        {`Active: ${gatewayCfg.activeGateway} · ${split.commissionRate}% platform fee (₹${split.commissionAmount}) · Seller payout ₹${split.sellerAmount}`}
+                      </p>
+                    </div>
+                    <b className="shrink-0 text-sm text-[#6e1f35] tabular-nums">₹{total}</b>
+                  </label>
+                )}
+
+                {(method === 'UPI' || method === 'PAYTM') && isSplitUpi && (
+                  <div className="grid gap-4">
+                    <div className="grid justify-items-center gap-3 rounded-2xl border border-[#eadcd8] bg-[#fdf9f6] p-4 text-center">
+                      <p className="text-sm font-bold text-[#2b2628]">
+                        Step 1: Pay Seller ({100 - split.commissionRate}%) —{' '}
+                        <span className="text-[#6e1f35] tabular-nums">₹{split.sellerAmount}</span>
+                      </p>
+                      <p className="text-xs text-[#6b5c60]">
+                        Directly to <b>{primarySellerName}</b> via {method === 'PAYTM' ? 'Paytm' : 'any UPI app'}
+                      </p>
+
+                      {sellerQr && (
+                        <div className="rounded-2xl border border-[#eadcd8] bg-white p-2.5 shadow-sm">
+                          <img
+                            src={sellerQr}
+                            alt={`Seller ${method} QR code for ₹${split.sellerAmount}`}
+                            className="h-36 w-36 sm:h-44 sm:w-44"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#eadcd8] bg-white px-3 py-2">
+                        <span className="text-xs text-[#6b5c60]">Seller UPI:</span>
+                        <b className="break-all font-mono text-sm text-[#2b2628]">{primarySellerUpi}</b>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(primarySellerUpi, setCopiedSeller)}
+                          className="flex min-h-[34px] items-center gap-1 !bg-[#f6e1e1] !px-2.5 !py-1 text-xs !text-[#6e1f35] hover:!bg-[#ead0d0]"
+                        >
+                          {copiedSeller ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedSeller ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+
+                      <a
+                        href={method === 'PAYTM' ? sellerPaytmLink : sellerUpiLink}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#6e1f35] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#561729]"
+                      >
+                        <ExternalLink className="h-4 w-4 shrink-0" />
+                        Pay Seller ₹{split.sellerAmount}
+                      </a>
+
+                      <div className="w-full max-w-sm text-left">
+                        <label className="text-xs font-semibold text-[#463b3e]">
+                          Step 1 — Seller Payment 12-digit UTR *
+                          <input
+                            inputMode="numeric"
+                            maxLength={12}
+                            placeholder="e.g. 412345678901"
+                            value={utr}
+                            onChange={e => setUtr(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                            className="mt-1 font-mono"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid justify-items-center gap-3 rounded-2xl border border-[#eadcd8] bg-[#fdf9f6] p-4 text-center">
+                      <p className="text-sm font-bold text-[#2b2628]">
+                        Step 2: Pay CampusCart Commission ({split.commissionRate}%) —{' '}
+                        <span className="text-[#6e1f35] tabular-nums">₹{split.commissionAmount}</span>
+                      </p>
+                      <p className="text-xs text-[#6b5c60]">
+                        Platform fee to CampusCart via {method === 'PAYTM' ? 'Paytm' : 'any UPI app'}
+                      </p>
+
+                      {commQr && (
+                        <div className="rounded-2xl border border-[#eadcd8] bg-white p-2.5 shadow-sm">
+                          <img
+                            src={commQr}
+                            alt={`CampusCart commission ${method} QR code for ₹${split.commissionAmount}`}
+                            className="h-36 w-36 sm:h-44 sm:w-44"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#eadcd8] bg-white px-3 py-2">
+                        <span className="text-xs text-[#6b5c60]">CampusCart UPI:</span>
+                        <b className="break-all font-mono text-sm text-[#2b2628]">{upiId}</b>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(upiId, setCopiedComm)}
+                          className="flex min-h-[34px] items-center gap-1 !bg-[#f6e1e1] !px-2.5 !py-1 text-xs !text-[#6e1f35] hover:!bg-[#ead0d0]"
+                        >
+                          {copiedComm ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedComm ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+
+                      <a
+                        href={method === 'PAYTM' ? commPaytmLink : commUpiLink}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#6e1f35] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#561729]"
+                      >
+                        <ExternalLink className="h-4 w-4 shrink-0" />
+                        Pay Commission ₹{split.commissionAmount}
+                      </a>
+
+                      <div className="w-full max-w-sm text-left">
+                        <label className="text-xs font-semibold text-[#463b3e]">
+                          Step 2 — Commission 12-digit UTR *
+                          <input
+                            inputMode="numeric"
+                            maxLength={12}
+                            placeholder="e.g. 412345678902"
+                            value={commissionUtr}
+                            onChange={e => setCommissionUtr(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                            className="mt-1 font-mono"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {(method === 'UPI' || method === 'PAYTM') && !isSplitUpi && (
                   <div className="grid justify-items-center gap-3 rounded-2xl border border-[#eadcd8] bg-[#fdf9f6] p-4 text-center">
                     <p className="text-sm font-semibold text-[#2b2628]">
                       Scan QR or pay <b className="text-[#6e1f35] tabular-nums">₹{total}</b> via{' '}
@@ -674,7 +945,7 @@ export function Checkout({
                       <b className="break-all font-mono text-sm text-[#2b2628]">{upiId}</b>
                       <button
                         type="button"
-                        onClick={copyUpi}
+                        onClick={() => void copyText(upiId, setCopied)}
                         className="flex min-h-[34px] items-center gap-1 !bg-[#f6e1e1] !px-2.5 !py-1 text-xs !text-[#6e1f35] hover:!bg-[#ead0d0]"
                       >
                         {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -774,6 +1045,10 @@ export function Checkout({
 export function Orders({ user }: { user?: User }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refundOrderId, setRefundOrderId] = useState<string | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundMsg, setRefundMsg] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
 
   useEffect(() => {
     const loader = user?.firebaseUid
@@ -785,9 +1060,38 @@ export function Orders({ user }: { user?: User }) {
       .finally(() => setLoading(false));
   }, [user?.firebaseUid]);
 
+  const submitRefund = async (o: Order) => {
+    if (!user?.firebaseUid) return;
+    setRefundBusy(true);
+    setRefundMsg('');
+    try {
+      await createRefundRequest({
+        orderId: String(o.id),
+        orderNumber: o.orderNumber || String(o.id),
+        buyerId: user.firebaseUid,
+        buyerName: user.fullName,
+        sellerId: o.sellerId || '',
+        amount: o.total,
+        reason: refundReason,
+      });
+      setRefundMsg(`Refund request submitted for ${o.orderNumber || o.id}.`);
+      setRefundOrderId(null);
+      setRefundReason('');
+    } catch (err) {
+      setRefundMsg(err instanceof Error ? err.message : 'Could not submit refund request.');
+    } finally {
+      setRefundBusy(false);
+    }
+  };
+
   return (
     <section className="mt-8 space-y-3">
       <h3 className="font-serif text-2xl font-bold text-[#6e1f35]">My orders</h3>
+      {refundMsg && (
+        <p className="rounded-xl border border-[#eadcd8] bg-white px-4 py-2 text-xs font-medium text-[#6e1f35]">
+          {refundMsg}
+        </p>
+      )}
       {loading && <p className="text-sm text-[#6b5c60]">Loading orders...</p>}
       {!loading && orders.length === 0 && (
         <p className={box + ' text-sm text-[#6b5c60]'}>
@@ -808,10 +1112,18 @@ export function Orders({ user }: { user?: User }) {
               </span>
             </div>
             <p className="break-words font-medium text-[#463b3e]">{o.items}</p>
+            {o.sellerName && (
+              <p className="text-[11px] text-[#6b5c60]">
+                Seller: <b>{o.sellerName}</b>
+                {o.paymentStatus ? ` · Payment: ${o.paymentStatus}` : ''}
+                {o.settlementStatus ? ` · Settlement: ${o.settlementStatus}` : ''}
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b5c60]">
               <span className="tabular-nums">
                 <b className="text-[#6e1f35]">₹{o.total}</b> · {paymentLabel(o.method)}
-                {o.utr ? ` · UTR: ${o.utr}` : ''}
+                {o.utr ? (o.commissionUtr ? ` · Seller UTR: ${o.utr}` : ` · UTR: ${o.utr}`) : ''}
+                {o.commissionUtr ? ` · Fee UTR: ${o.commissionUtr}` : ''}
               </span>
               {o.createdAt && (
                 <span>
@@ -828,6 +1140,48 @@ export function Orders({ user }: { user?: User }) {
                 <MapPin className="mr-1 inline h-3.5 w-3.5 text-[#6e1f35]" />
                 {o.address}
               </p>
+            )}
+            {user?.firebaseUid && o.status !== 'CANCELLED' && o.status !== 'REFUNDED' && (
+              <div className="pt-1">
+                {refundOrderId === String(o.id) ? (
+                  <div className="space-y-2 rounded-xl border border-[#eadcd8] bg-[#fdf9f6] p-2.5">
+                    <input
+                      placeholder="Reason for refund / dispute..."
+                      value={refundReason}
+                      onChange={e => setRefundReason(e.target.value)}
+                      className="!py-1.5 text-xs"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={refundBusy}
+                        onClick={() => void submitRefund(o)}
+                        className="min-h-[32px] !px-3 !py-1 text-xs"
+                      >
+                        {refundBusy ? 'Submitting...' : 'Submit'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRefundOrderId(null);
+                          setRefundReason('');
+                        }}
+                        className="min-h-[32px] !border !border-[#eadcd8] !bg-white !px-3 !py-1 text-xs !text-[#6e1f35]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setRefundOrderId(String(o.id))}
+                    className="min-h-[30px] !border !border-[#eadcd8] !bg-white !px-2.5 !py-0.5 text-[11px] !text-[#6e1f35] hover:!bg-[#f6e1e1]"
+                  >
+                    Request Refund / Dispute
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ))}

@@ -60,10 +60,117 @@ service cloud.firestore {
         && data.email.lower() == tokenEmailLower()
         && data.college is string && data.college.size() <= 140
         && data.phone is string && data.phone.size() <= 20
-        && data.role == 'STUDENT'
+        && (
+          data.role == 'STUDENT' ||
+          data.role == 'SELLER' ||
+          (data.role == 'ADMIN' && tokenEmailLower() == 'naazparween942@gmail.com')
+        )
         && (data.authProvider == 'google' || data.authProvider == 'password')
         && data.createdAt is timestamp
         && data.lastLoginAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['commissionRate', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['commissionRate', 'updatedBy', 'updatedAt'])
+        && data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSellerProfile(data, sellerId) {
+      return data.keys().hasAll([
+          'uid', 'storeName', 'fullName', 'college', 'bio', 'status',
+          'onboardingStatus', 'maskedUpiHint', 'hasBankAccount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'storeName', 'fullName', 'college', 'bio', 'status',
+          'onboardingStatus', 'maskedUpiHint', 'hasBankAccount', 'gatewayVendorId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == sellerId && isValidId(data.uid)
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.college is string && data.college.size() <= 140
+        && data.bio is string && data.bio.size() <= 400
+        && (data.status == 'PENDING' || data.status == 'APPROVED' || data.status == 'SUSPENDED')
+        && (
+          data.onboardingStatus == 'NOT_STARTED' ||
+          data.onboardingStatus == 'PENDING' ||
+          data.onboardingStatus == 'VERIFIED' ||
+          data.onboardingStatus == 'REJECTED'
+        )
+        && data.maskedUpiHint is string && data.maskedUpiHint.size() <= 80
+        && data.hasBankAccount is bool
+        && (!('gatewayVendorId' in data) || (data.gatewayVendorId is string && data.gatewayVendorId.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSellerPaymentAccount(data, sellerId) {
+      return data.keys().hasAll([
+          'sellerId', 'payoutMethod', 'upiId', 'maskedUpiId', 'accountHolder',
+          'bankName', 'accountNumberLast4', 'ifscCode', 'verificationStatus', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sellerId', 'payoutMethod', 'upiId', 'maskedUpiId', 'accountHolder',
+          'bankName', 'accountNumberLast4', 'ifscCode', 'gatewayVendorId',
+          'verificationStatus', 'updatedAt'
+        ])
+        && data.sellerId is string && data.sellerId == sellerId && isValidId(data.sellerId)
+        && (data.payoutMethod == 'UPI' || data.payoutMethod == 'BANK' || data.payoutMethod == 'BOTH')
+        && data.upiId is string && data.upiId.size() <= 100
+        && data.maskedUpiId is string && data.maskedUpiId.size() <= 100
+        && data.accountHolder is string && data.accountHolder.size() <= 100
+        && data.bankName is string && data.bankName.size() <= 100
+        && data.accountNumberLast4 is string && data.accountNumberLast4.size() <= 4
+        && data.ifscCode is string && data.ifscCode.size() <= 15
+        && (!('gatewayVendorId' in data) || (data.gatewayVendorId is string && data.gatewayVendorId.size() <= 80))
+        && (data.verificationStatus == 'PENDING' || data.verificationStatus == 'VERIFIED' || data.verificationStatus == 'REJECTED')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductImages(images) {
+      return images is list
+        && images.size() <= 4
+        && (images.size() == 0 || (images[0] is string && images[0].size() <= 120000));
+    }
+
+    function isValidMarketplaceProduct(data, productId) {
+      return data.keys().hasAll([
+          'productId', 'numericId', 'sellerId', 'sellerName', 'storeName',
+          'name', 'description', 'category', 'sub', 'price', 'original',
+          'condition', 'quantity', 'college', 'contact', 'images',
+          'status', 'rejectionReason', 'sold', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'numericId', 'sellerId', 'sellerName', 'storeName',
+          'name', 'description', 'category', 'sub', 'price', 'original',
+          'condition', 'quantity', 'college', 'contact', 'sellerUpiId', 'images',
+          'status', 'rejectionReason', 'sold', 'createdAt', 'updatedAt'
+        ])
+        && data.productId is string && data.productId == productId && isValidId(data.productId)
+        && data.numericId is number && data.numericId > 0
+        && data.sellerId is string && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 120
+        && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 1000
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.sub is string && data.sub.size() <= 80
+        && data.price is number && data.price > 0 && data.price <= 1000000
+        && data.original is number && data.original >= 0 && data.original <= 10000000
+        && data.condition is string && data.condition.size() >= 1 && data.condition.size() <= 40
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 10000
+        && data.college is string && data.college.size() <= 140
+        && data.contact is string && data.contact.size() <= 100
+        && (!('sellerUpiId' in data) || (data.sellerUpiId is string && data.sellerUpiId.size() <= 100))
+        && isValidProductImages(data.images)
+        && (data.status == 'PENDING' || data.status == 'ACTIVE' || data.status == 'SOLD' || data.status == 'REJECTED')
+        && data.rejectionReason is string && data.rejectionReason.size() <= 240
+        && data.sold is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidOrder(data) {
@@ -75,7 +182,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'orderNumber', 'userId', 'customerName', 'customerEmail', 'customerPhone',
           'address', 'itemsSummary', 'lineItems', 'total', 'method',
-          'utr', 'upiId', 'status', 'createdAt', 'updatedAt'
+          'utr', 'upiId', 'status', 'sellerId', 'sellerName', 'sellerUpiId',
+          'commissionRate', 'commissionAmount', 'commissionUtr', 'sellerAmount',
+          'paymentStatus', 'settlementStatus', 'gatewayOrderId', 'idempotencyKey',
+          'createdAt', 'updatedAt'
         ])
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
         && data.orderNumber.matches('^[a-zA-Z0-9_\\-]+$')
@@ -88,7 +198,7 @@ service cloud.firestore {
         && data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 25
         && data.lineItems[0] is map
         && data.total is number && data.total > 0 && data.total <= 1000000
-        && (data.method == 'COD' || data.method == 'UPI' || data.method == 'PAYTM')
+        && (data.method == 'COD' || data.method == 'UPI' || data.method == 'PAYTM' || data.method == 'GATEWAY')
         && data.utr is string && data.utr.size() <= 12
         && data.upiId is string && data.upiId.size() <= 80
         && (
@@ -97,8 +207,20 @@ service cloud.firestore {
           data.status == 'CONFIRMED' ||
           data.status == 'SHIPPED' ||
           data.status == 'DELIVERED' ||
-          data.status == 'CANCELLED'
+          data.status == 'CANCELLED' ||
+          data.status == 'REFUNDED'
         )
+        && (!('sellerId' in data) || (data.sellerId is string && data.sellerId.size() <= 128))
+        && (!('sellerName' in data) || (data.sellerName is string && data.sellerName.size() <= 120))
+        && (!('sellerUpiId' in data) || (data.sellerUpiId is string && data.sellerUpiId.size() <= 100))
+        && (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50))
+        && (!('commissionAmount' in data) || (data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 1000000))
+        && (!('commissionUtr' in data) || (data.commissionUtr is string && data.commissionUtr.size() <= 12))
+        && (!('sellerAmount' in data) || (data.sellerAmount is number && data.sellerAmount >= 0 && data.sellerAmount <= 1000000))
+        && (!('paymentStatus' in data) || (data.paymentStatus == 'PENDING' || data.paymentStatus == 'SUCCESS' || data.paymentStatus == 'FAILED' || data.paymentStatus == 'REFUNDED'))
+        && (!('settlementStatus' in data) || (data.settlementStatus == 'PENDING' || data.settlementStatus == 'PROCESSING' || data.settlementStatus == 'SETTLED' || data.settlementStatus == 'FAILED' || data.settlementStatus == 'REFUNDED'))
+        && (!('gatewayOrderId' in data) || (data.gatewayOrderId is string && data.gatewayOrderId.size() <= 100))
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 100))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -107,13 +229,106 @@ service cloud.firestore {
       return (data.method == 'COD' && data.status == 'PLACED' && data.utr == '')
         || ((data.method == 'UPI' || data.method == 'PAYTM')
             && data.status == 'PAYMENT_SUBMITTED'
-            && data.utr.matches('^[0-9]{12}$'));
+            && data.utr.matches('^[0-9]{12}$'))
+        || (data.method == 'GATEWAY' && data.status == 'PAYMENT_SUBMITTED');
+    }
+
+    function isValidSettlement(data) {
+      return data.keys().hasAll([
+          'orderId', 'orderNumber', 'buyerId', 'sellerId', 'sellerName',
+          'grossAmount', 'commissionRate', 'commissionAmount', 'sellerAmount',
+          'paymentMethod', 'paymentStatus', 'settlementStatus',
+          'gatewayTransferId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'orderNumber', 'buyerId', 'sellerId', 'sellerName',
+          'grossAmount', 'commissionRate', 'commissionAmount', 'sellerAmount',
+          'paymentMethod', 'paymentStatus', 'settlementStatus',
+          'gatewayTransferId', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId is string && isValidId(data.orderId)
+        && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
+        && data.buyerId is string && isValidId(data.buyerId)
+        && data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 120
+        && data.grossAmount is number && data.grossAmount > 0 && data.grossAmount <= 1000000
+        && data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 50
+        && data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 1000000
+        && data.sellerAmount is number && data.sellerAmount >= 0 && data.sellerAmount <= 1000000
+        && data.commissionAmount + data.sellerAmount == data.grossAmount
+        && (data.paymentMethod == 'COD' || data.paymentMethod == 'UPI' || data.paymentMethod == 'PAYTM' || data.paymentMethod == 'GATEWAY')
+        && (data.paymentStatus == 'PENDING' || data.paymentStatus == 'SUCCESS' || data.paymentStatus == 'FAILED' || data.paymentStatus == 'REFUNDED')
+        && (data.settlementStatus == 'PENDING' || data.settlementStatus == 'PROCESSING' || data.settlementStatus == 'SETTLED' || data.settlementStatus == 'FAILED' || data.settlementStatus == 'REFUNDED')
+        && data.gatewayTransferId is string && data.gatewayTransferId.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientId', 'senderId', 'type', 'title', 'message',
+          'orderNumber', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientId', 'senderId', 'type', 'title', 'message',
+          'orderNumber', 'read', 'createdAt'
+        ])
+        && data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128
+        && data.senderId is string && data.senderId == request.auth.uid && isValidId(data.senderId)
+        && (
+          data.type == 'ORDER_PLACED' ||
+          data.type == 'ORDER_UPDATED' ||
+          data.type == 'PRODUCT_APPROVED' ||
+          data.type == 'PRODUCT_REJECTED' ||
+          data.type == 'PAYOUT_SETTLED' ||
+          data.type == 'REFUND_UPDATE'
+        )
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.orderNumber is string && data.orderNumber.size() <= 40
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRefund(data) {
+      return data.keys().hasAll([
+          'orderId', 'orderNumber', 'buyerId', 'buyerName', 'sellerId',
+          'amount', 'reason', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'orderNumber', 'buyerId', 'buyerName', 'sellerId',
+          'amount', 'reason', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId is string && isValidId(data.orderId)
+        && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
+        && data.buyerId is string && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 120
+        && data.sellerId is string && data.sellerId.size() <= 128
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 400
+        && (data.status == 'REQUESTED' || data.status == 'APPROVED' || data.status == 'PROCESSED' || data.status == 'REJECTED')
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Admin Registry (read own marker only; managed via Firebase Console) ---
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && isOwner(adminUid);
       allow list, create, update, delete: if false;
+    }
+
+    // --- Platform Settings (public commission rate read for verified users; admin writes only) ---
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'platform' && isVerified();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId)
+        && settingId == 'platform'
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     // --- Private User Profiles (PII strictly isolated) ---
@@ -124,6 +339,7 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().role == 'STUDENT'
         && incoming().createdAt == request.time
         && incoming().lastLoginAt == request.time;
 
@@ -134,16 +350,141 @@ service cloud.firestore {
         && incoming().email.lower() == existing().email.lower()
         && incoming().createdAt == existing().createdAt
         && incoming().lastLoginAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'college', 'phone', 'lastLoginAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'college', 'phone', 'role', 'lastLoginAt']);
 
       allow delete: if false;
     }
 
-    // --- Cloud Orders (buyer reads own; verified admin reads all and updates status) ---
-    match /orders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || (isVerified() && existing().userId == request.auth.uid));
+    // --- Public-Safe Seller Profiles (NO raw UPI IDs or bank numbers) ---
+    match /sellerProfiles/{sellerId} {
+      allow get: if isValidId(sellerId) && (isAdmin() || isOwner(sellerId) || (isVerified() && existing().status == 'APPROVED'));
+      allow list: if isAdmin() || (isVerified() && existing().status == 'APPROVED');
 
-      allow list: if isAdmin() || (isVerified() && existing().userId == request.auth.uid);
+      allow create: if isValidId(sellerId)
+        && isOwner(sellerId)
+        && isValidSellerProfile(incoming(), sellerId)
+        && incoming().status == 'PENDING'
+        && incoming().onboardingStatus == 'NOT_STARTED'
+        && incoming().maskedUpiHint == ''
+        && incoming().hasBankAccount == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sellerId) && isValidSellerProfile(incoming(), sellerId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'onboardingStatus', 'gatewayVendorId', 'updatedAt'
+          ])) ||
+          (isOwner(sellerId)
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'storeName', 'fullName', 'college', 'bio', 'onboardingStatus',
+              'maskedUpiHint', 'hasBankAccount', 'updatedAt'
+            ])
+            && (incoming().onboardingStatus == existing().onboardingStatus || incoming().onboardingStatus == 'PENDING')
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Strictly Private Seller Payment Accounts (owner or admin only) ---
+    match /sellerPaymentAccounts/{sellerId} {
+      allow get: if isValidId(sellerId) && (isAdmin() || isOwner(sellerId));
+      allow list: if isAdmin();
+
+      allow create: if isValidId(sellerId)
+        && isOwner(sellerId)
+        && isValidSellerPaymentAccount(incoming(), sellerId)
+        && incoming().verificationStatus == 'PENDING'
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sellerId)
+        && isValidSellerPaymentAccount(incoming(), sellerId)
+        && incoming().sellerId == existing().sellerId
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'verificationStatus', 'gatewayVendorId', 'updatedAt'
+          ])) ||
+          (isOwner(sellerId)
+            && incoming().verificationStatus == 'PENDING'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'payoutMethod', 'upiId', 'maskedUpiId', 'accountHolder',
+              'bankName', 'accountNumberLast4', 'ifscCode', 'verificationStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Multi-Vendor Product Listings ---
+    match /marketplaceProducts/{productId} {
+      allow get: if isValidId(productId) && (
+        isAdmin() ||
+        (isVerified() && existing().sellerId == request.auth.uid) ||
+        (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD'))
+      );
+
+      allow list: if isAdmin()
+        || (isVerified() && existing().sellerId == request.auth.uid)
+        || (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD'));
+
+      allow create: if isValidId(productId)
+        && isVerified()
+        && isValidMarketplaceProduct(incoming(), productId)
+        && incoming().sellerId == request.auth.uid
+        && (!exists(/databases/$(database)/documents/sellerProfiles/$(request.auth.uid))
+            || get(/databases/$(database)/documents/sellerProfiles/$(request.auth.uid)).data.status != 'SUSPENDED')
+        && (isAdmin() || incoming().status == 'PENDING')
+        && incoming().rejectionReason == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(productId)
+        && isValidMarketplaceProduct(incoming(), productId)
+        && incoming().productId == existing().productId
+        && incoming().numericId == existing().numericId
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'rejectionReason', 'sold', 'updatedAt'
+          ])) ||
+          (isVerified()
+            && existing().sellerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'category', 'sub', 'price', 'original',
+              'condition', 'quantity', 'college', 'contact', 'sellerUpiId', 'images', 'sold', 'status', 'updatedAt'
+            ])
+            && (
+              incoming().status == existing().status ||
+              (existing().status == 'ACTIVE' && incoming().status == 'SOLD') ||
+              (existing().status == 'SOLD' && incoming().status == 'ACTIVE') ||
+              incoming().status == 'PENDING'
+            )
+          )
+        );
+
+      allow delete: if isValidId(productId) && (isAdmin() || (isVerified() && existing().sellerId == request.auth.uid));
+    }
+
+    // --- Cloud Orders (buyer reads own; seller reads own sales; admin manages all) ---
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isVerified() && existing().userId == request.auth.uid) ||
+        (isVerified() && 'sellerId' in existing() && existing().sellerId == request.auth.uid)
+      );
+
+      allow list: if isAdmin()
+        || (isVerified() && existing().userId == request.auth.uid)
+        || (isVerified() && 'sellerId' in existing() && existing().sellerId == request.auth.uid);
 
       allow create: if isValidId(orderId)
         && isVerified()
@@ -162,7 +503,105 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().orderNumber == existing().orderNumber
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'settlementStatus', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Commission Splits & Seller Settlements ---
+    match /sellerSettlements/{settlementId} {
+      allow get: if isValidId(settlementId) && (
+        isAdmin() ||
+        (isVerified() && (existing().sellerId == request.auth.uid || existing().buyerId == request.auth.uid))
+      );
+
+      allow list: if isAdmin()
+        || (isVerified() && existing().sellerId == request.auth.uid)
+        || (isVerified() && existing().buyerId == request.auth.uid);
+
+      allow create: if isValidId(settlementId)
+        && isVerified()
+        && isValidSettlement(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().settlementStatus == 'PENDING'
+        && incoming().gatewayTransferId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(settlementId)
+        && isAdmin()
+        && isValidSettlement(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().buyerId == existing().buyerId
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'settlementStatus', 'gatewayTransferId', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Marketplace Notifications ---
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isAdmin() ||
+        (isVerified() && existing().recipientId == request.auth.uid)
+      );
+
+      allow list: if isAdmin() || (isVerified() && existing().recipientId == request.auth.uid);
+
+      allow create: if isValidId(notifId)
+        && isVerified()
+        && isValidNotification(incoming())
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(notifId)
+        && isVerified()
+        && existing().recipientId == request.auth.uid
+        && incoming().read is bool
+        && incoming().recipientId == existing().recipientId
+        && incoming().senderId == existing().senderId
+        && incoming().type == existing().type
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if false;
+    }
+
+    // --- Refund & Dispute Requests ---
+    match /refunds/{refundId} {
+      allow get: if isValidId(refundId) && (
+        isAdmin() ||
+        (isVerified() && (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid))
+      );
+
+      allow list: if isAdmin()
+        || (isVerified() && existing().buyerId == request.auth.uid)
+        || (isVerified() && existing().sellerId == request.auth.uid);
+
+      allow create: if isValidId(refundId)
+        && isVerified()
+        && isValidRefund(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'REQUESTED'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(refundId)
+        && isAdmin()
+        && isValidRefund(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().buyerId == existing().buyerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
 
       allow delete: if false;
     }

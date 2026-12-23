@@ -71,8 +71,9 @@ export function syncFirebaseUserProfile(fbUser: FirebaseUser): Promise<User> {
 
 async function runProfileSync(fbUser: FirebaseUser): Promise<User> {
   const uid = fbUser.uid;
-  const rawEmail = (fbUser.email || '').trim();
+  const rawEmail = (fbUser.email || '').trim().slice(0, 160);
   const emailLower = rawEmail.toLowerCase();
+  const isAdminEmail = emailLower === ADMIN_EMAIL.toLowerCase();
   const fallbackName = (fbUser.displayName || emailLower.split('@')[0] || 'Student').trim().slice(0, 120);
   const path = `users/${uid}`;
   const ref = doc(db, 'users', uid);
@@ -80,20 +81,52 @@ async function runProfileSync(fbUser: FirebaseUser): Promise<User> {
   let college = '';
   let phone = '';
 
-  try {
+  const isRetryableAuthRace = (err: unknown): boolean => {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    return (
+      code === 'permission-denied' ||
+      code === 'unavailable' ||
+      msg.includes('Missing or insufficient permissions') ||
+      msg.includes('client is offline')
+    );
+  };
+
+  const syncOnce = async (): Promise<User> => {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const existing = snap.data();
-      college = typeof existing.college === 'string' ? existing.college : '';
-      phone = typeof existing.phone === 'string' ? existing.phone : '';
+      college = (typeof existing.college === 'string' ? existing.college : '').slice(0, 140);
+      phone = (typeof existing.phone === 'string' ? existing.phone : '').slice(0, 20);
       const fullName = (
         (typeof existing.fullName === 'string' && existing.fullName.trim()) ||
         fallbackName
       ).slice(0, 120);
-      await updateDoc(ref, {
+      const existingRole = typeof existing.role === 'string' ? existing.role : 'STUDENT';
+      const normalizedRole =
+        existingRole === 'SELLER'
+          ? 'SELLER'
+          : existingRole === 'ADMIN' && isAdminEmail
+            ? 'ADMIN'
+            : 'STUDENT';
+
+      const updates: Record<string, unknown> = {
         fullName,
         lastLoginAt: serverTimestamp(),
-      });
+      };
+      if (existingRole !== normalizedRole) {
+        updates.role = normalizedRole;
+      }
+      if (typeof existing.college !== 'string') updates.college = college;
+      if (typeof existing.phone !== 'string') updates.phone = phone;
+
+      try {
+        await updateDoc(ref, updates);
+      } catch (updateErr) {
+        // Don't lock out verified Google users if an older profile document has non-matching extra fields.
+        console.warn('Profile timestamp update skipped:', updateErr);
+      }
+
       return {
         id: 0,
         firebaseUid: uid,
@@ -102,7 +135,7 @@ async function runProfileSync(fbUser: FirebaseUser): Promise<User> {
         email: emailLower,
         college,
         phone,
-        role: emailLower === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
+        role: isAdminEmail ? 'ADMIN' : normalizedRole,
         verified: fbUser.emailVerified,
       };
     }
@@ -118,21 +151,34 @@ async function runProfileSync(fbUser: FirebaseUser): Promise<User> {
       createdAt: serverTimestamp(),
       lastLoginAt: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
 
-  return {
-    id: 0,
-    firebaseUid: uid,
-    authProvider: 'google',
-    fullName: fallbackName,
-    email: emailLower,
-    college,
-    phone,
-    role: emailLower === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : 'STUDENT',
-    verified: fbUser.emailVerified,
+    return {
+      id: 0,
+      firebaseUid: uid,
+      authProvider: 'google',
+      fullName: fallbackName,
+      email: emailLower,
+      college,
+      phone,
+      role: isAdminEmail ? 'ADMIN' : 'STUDENT',
+      verified: fbUser.emailVerified,
+    };
   };
+
+  try {
+    await fbUser.getIdToken();
+    return await syncOnce();
+  } catch (firstErr) {
+    if (isRetryableAuthRace(firstErr)) {
+      try {
+        await fbUser.getIdToken(true);
+        return await syncOnce();
+      } catch (retryErr) {
+        handleFirestoreError(retryErr, OperationType.WRITE, path);
+      }
+    }
+    handleFirestoreError(firstErr, OperationType.WRITE, path);
+  }
 }
 
 export async function signInWithGoogle(): Promise<User> {
@@ -140,6 +186,7 @@ export async function signInWithGoogle(): Promise<User> {
   if (!cred.user.email || !cred.user.emailVerified) {
     throw new Error('Your Google account must have a verified email address.');
   }
+  await cred.user.getIdToken(true).catch(() => {});
   return syncFirebaseUserProfile(cred.user);
 }
 
@@ -177,6 +224,15 @@ export interface CreateCloudOrderInput {
   method: PaymentMethod;
   utr: string;
   upiId: string;
+  sellerId?: string;
+  sellerName?: string;
+  sellerUpiId?: string;
+  commissionRate?: number;
+  commissionAmount?: number;
+  commissionUtr?: string;
+  sellerAmount?: number;
+  gatewayOrderId?: string;
+  idempotencyKey?: string;
 }
 
 export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Order> {
@@ -191,35 +247,57 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
   const orderId = makeOrderId();
   const path = `orders/${orderId}`;
   const cleanMethod: PaymentMethod =
-    input.method === 'UPI' || input.method === 'PAYTM' ? input.method : 'COD';
-  const cleanUtr = cleanMethod === 'COD' ? '' : input.utr.replace(/\D/g, '').slice(0, 12);
+    input.method === 'UPI' || input.method === 'PAYTM' || input.method === 'GATEWAY' ? input.method : 'COD';
+  const cleanUtr =
+    cleanMethod === 'UPI' || cleanMethod === 'PAYTM'
+      ? input.utr.replace(/\D/g, '').slice(0, 12)
+      : '';
   const initialStatus: OrderStatus = cleanMethod === 'COD' ? 'PLACED' : 'PAYMENT_SUBMITTED';
   const cleanItems = input.lineItems.slice(0, 25).map(item => ({
     productId: Number(item.productId) || 0,
     name: String(item.name || '').trim().slice(0, 120),
     price: Math.max(1, Math.round(Number(item.price) || 1)),
     quantity: Math.max(1, Math.round(Number(item.quantity) || 1)),
+    ...(item.sellerId ? { sellerId: String(item.sellerId).slice(0, 128) } : {}),
+    ...(item.sellerName ? { sellerName: String(item.sellerName).slice(0, 120) } : {}),
   }));
   const cleanTotal = Math.max(1, Math.round(Number(input.total) || 1));
 
+  const payload: Record<string, unknown> = {
+    orderNumber: orderId,
+    userId: fbUser.uid,
+    customerName: input.customerName.trim().slice(0, 120),
+    customerEmail: fbUser.email.trim().slice(0, 160),
+    customerPhone: input.customerPhone.replace(/\D/g, '').slice(0, 15),
+    address: input.address.trim().slice(0, 500),
+    itemsSummary: input.itemsSummary.trim().slice(0, 800),
+    lineItems: cleanItems,
+    total: cleanTotal,
+    method: cleanMethod,
+    utr: cleanUtr,
+    upiId: cleanMethod === 'COD' || cleanMethod === 'GATEWAY' ? '' : input.upiId.trim().slice(0, 80),
+    status: initialStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (input.sellerId) payload.sellerId = input.sellerId.trim().slice(0, 128);
+  if (input.sellerName) payload.sellerName = input.sellerName.trim().slice(0, 120);
+  if (input.sellerUpiId) payload.sellerUpiId = input.sellerUpiId.trim().slice(0, 100);
+  if (typeof input.commissionRate === 'number') payload.commissionRate = input.commissionRate;
+  if (typeof input.commissionAmount === 'number') payload.commissionAmount = input.commissionAmount;
+  if (input.commissionUtr) {
+    const cleanCommUtr = input.commissionUtr.replace(/\D/g, '').slice(0, 12);
+    if (cleanCommUtr) payload.commissionUtr = cleanCommUtr;
+  }
+  if (typeof input.sellerAmount === 'number') payload.sellerAmount = input.sellerAmount;
+  payload.paymentStatus = 'PENDING';
+  payload.settlementStatus = 'PENDING';
+  if (input.gatewayOrderId) payload.gatewayOrderId = input.gatewayOrderId.trim().slice(0, 100);
+  if (input.idempotencyKey) payload.idempotencyKey = input.idempotencyKey.trim().slice(0, 100);
+
   try {
-    await setDoc(doc(db, 'orders', orderId), {
-      orderNumber: orderId,
-      userId: fbUser.uid,
-      customerName: input.customerName.trim().slice(0, 120),
-      customerEmail: fbUser.email.trim().slice(0, 160),
-      customerPhone: input.customerPhone.replace(/\D/g, '').slice(0, 15),
-      address: input.address.trim().slice(0, 500),
-      itemsSummary: input.itemsSummary.trim().slice(0, 800),
-      lineItems: cleanItems,
-      total: cleanTotal,
-      method: cleanMethod,
-      utr: cleanUtr,
-      upiId: cleanMethod === 'COD' ? '' : input.upiId.trim().slice(0, 80),
-      status: initialStatus,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'orders', orderId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -232,7 +310,17 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
     status: initialStatus,
     address: input.address,
     utr: cleanUtr || null,
-    upiId: cleanMethod === 'COD' ? null : input.upiId,
+    upiId: cleanMethod === 'COD' || cleanMethod === 'GATEWAY' ? null : input.upiId,
+    sellerId: input.sellerId,
+    sellerName: input.sellerName,
+    sellerUpiId: input.sellerUpiId ? input.sellerUpiId.trim().slice(0, 100) : undefined,
+    commissionRate: input.commissionRate,
+    commissionAmount: input.commissionAmount,
+    commissionUtr: input.commissionUtr ? input.commissionUtr.replace(/\D/g, '').slice(0, 12) || null : null,
+    sellerAmount: input.sellerAmount,
+    paymentStatus: 'PENDING',
+    settlementStatus: 'PENDING',
+    gatewayOrderId: input.gatewayOrderId,
     items: input.itemsSummary,
     lineItems: cleanItems,
     createdAt: new Date().toISOString(),
@@ -251,11 +339,21 @@ export async function listMyCloudOrders(uid: string): Promise<Order[]> {
           id: typeof x.orderNumber === 'string' ? x.orderNumber : d.id,
           orderNumber: typeof x.orderNumber === 'string' ? x.orderNumber : d.id,
           total: Number(x.total) || 0,
-          method: (x.method === 'UPI' || x.method === 'PAYTM' ? x.method : 'COD') as PaymentMethod,
+          method: (x.method === 'UPI' || x.method === 'PAYTM' || x.method === 'GATEWAY' ? x.method : 'COD') as PaymentMethod,
           status: String(x.status || 'PLACED'),
           address: String(x.address || ''),
           utr: typeof x.utr === 'string' && x.utr ? x.utr : null,
           upiId: typeof x.upiId === 'string' && x.upiId ? x.upiId : null,
+          sellerId: typeof x.sellerId === 'string' ? x.sellerId : undefined,
+          sellerName: typeof x.sellerName === 'string' ? x.sellerName : undefined,
+          sellerUpiId: typeof x.sellerUpiId === 'string' ? x.sellerUpiId : undefined,
+          commissionRate: typeof x.commissionRate === 'number' ? x.commissionRate : undefined,
+          commissionAmount: typeof x.commissionAmount === 'number' ? x.commissionAmount : undefined,
+          commissionUtr: typeof x.commissionUtr === 'string' && x.commissionUtr ? x.commissionUtr : null,
+          sellerAmount: typeof x.sellerAmount === 'number' ? x.sellerAmount : undefined,
+          paymentStatus: typeof x.paymentStatus === 'string' ? (x.paymentStatus as CloudOrderRecord['paymentStatus']) : undefined,
+          settlementStatus: typeof x.settlementStatus === 'string' ? (x.settlementStatus as CloudOrderRecord['settlementStatus']) : undefined,
+          gatewayOrderId: typeof x.gatewayOrderId === 'string' ? x.gatewayOrderId : undefined,
           items: String(x.itemsSummary || ''),
           lineItems: Array.isArray(x.lineItems) ? (x.lineItems as OrderItem[]) : [],
           createdAt: toIso(x.createdAt),
@@ -312,10 +410,20 @@ export async function adminFetchOrders(): Promise<CloudOrderRecord[]> {
           itemsSummary: String(x.itemsSummary || ''),
           lineItems: Array.isArray(x.lineItems) ? (x.lineItems as OrderItem[]) : [],
           total: Number(x.total) || 0,
-          method: (x.method === 'UPI' || x.method === 'PAYTM' ? x.method : 'COD') as PaymentMethod,
+          method: (x.method === 'UPI' || x.method === 'PAYTM' || x.method === 'GATEWAY' ? x.method : 'COD') as PaymentMethod,
           utr: typeof x.utr === 'string' ? x.utr : '',
           upiId: typeof x.upiId === 'string' ? x.upiId : '',
           status: (x.status || 'PLACED') as OrderStatus,
+          sellerId: typeof x.sellerId === 'string' ? x.sellerId : undefined,
+          sellerName: typeof x.sellerName === 'string' ? x.sellerName : undefined,
+          sellerUpiId: typeof x.sellerUpiId === 'string' ? x.sellerUpiId : undefined,
+          commissionRate: typeof x.commissionRate === 'number' ? x.commissionRate : undefined,
+          commissionAmount: typeof x.commissionAmount === 'number' ? x.commissionAmount : undefined,
+          commissionUtr: typeof x.commissionUtr === 'string' ? x.commissionUtr : undefined,
+          sellerAmount: typeof x.sellerAmount === 'number' ? x.sellerAmount : undefined,
+          paymentStatus: typeof x.paymentStatus === 'string' ? (x.paymentStatus as CloudOrderRecord['paymentStatus']) : undefined,
+          settlementStatus: typeof x.settlementStatus === 'string' ? (x.settlementStatus as CloudOrderRecord['settlementStatus']) : undefined,
+          gatewayOrderId: typeof x.gatewayOrderId === 'string' ? x.gatewayOrderId : undefined,
           createdAt: toIso(x.createdAt),
           updatedAt: toIso(x.updatedAt),
         };
@@ -364,10 +472,20 @@ function mapOrderDoc(id: string, x: Record<string, unknown>): CloudOrderRecord {
     itemsSummary: String(x.itemsSummary || ''),
     lineItems: Array.isArray(x.lineItems) ? (x.lineItems as OrderItem[]) : [],
     total: Number(x.total) || 0,
-    method: (x.method === 'UPI' || x.method === 'PAYTM' ? x.method : 'COD') as PaymentMethod,
+    method: (x.method === 'UPI' || x.method === 'PAYTM' || x.method === 'GATEWAY' ? x.method : 'COD') as PaymentMethod,
     utr: typeof x.utr === 'string' ? x.utr : '',
     upiId: typeof x.upiId === 'string' ? x.upiId : '',
     status: (x.status || 'PLACED') as OrderStatus,
+    sellerId: typeof x.sellerId === 'string' ? x.sellerId : undefined,
+    sellerName: typeof x.sellerName === 'string' ? x.sellerName : undefined,
+    sellerUpiId: typeof x.sellerUpiId === 'string' ? x.sellerUpiId : undefined,
+    commissionRate: typeof x.commissionRate === 'number' ? x.commissionRate : undefined,
+    commissionAmount: typeof x.commissionAmount === 'number' ? x.commissionAmount : undefined,
+    commissionUtr: typeof x.commissionUtr === 'string' ? x.commissionUtr : undefined,
+    sellerAmount: typeof x.sellerAmount === 'number' ? x.sellerAmount : undefined,
+    paymentStatus: typeof x.paymentStatus === 'string' ? (x.paymentStatus as CloudOrderRecord['paymentStatus']) : undefined,
+    settlementStatus: typeof x.settlementStatus === 'string' ? (x.settlementStatus as CloudOrderRecord['settlementStatus']) : undefined,
+    gatewayOrderId: typeof x.gatewayOrderId === 'string' ? x.gatewayOrderId : undefined,
     createdAt: toIso(x.createdAt),
     updatedAt: toIso(x.updatedAt),
   };

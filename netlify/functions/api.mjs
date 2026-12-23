@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
 const DEFAULT_UPI_ID = '9134579844@ptyes';
+const DEFAULT_SENDER_EMAIL = 'naazparween942@gmail.com';
 
 function json(statusCode, body, extraHeaders = {}) {
   return {
@@ -19,7 +20,7 @@ function getSmtpConfig() {
     process.env.MAIL_USERNAME ||
     process.env.GMAIL_USER ||
     process.env.EMAIL_USER ||
-    ''
+    DEFAULT_SENDER_EMAIL
   ).trim();
   const pass = (
     process.env.SMTP_PASSWORD ||
@@ -28,7 +29,7 @@ function getSmtpConfig() {
     process.env.GMAIL_APP_PASSWORD ||
     ''
   ).replace(/\s+/g, '');
-  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user).trim();
+  const from = (process.env.MAIL_FROM || process.env.SMTP_FROM || user || DEFAULT_SENDER_EMAIL).trim();
   const missing = [];
   if (!user) missing.push('SMTP_USER');
   if (!pass) missing.push('SMTP_PASSWORD');
@@ -145,7 +146,7 @@ async function sendChallengeEmail(event, email, type, ttlMs) {
   });
 
   await transporter.sendMail({
-    from: `"CampusCart" <${smtp.from}>`,
+    from: `"Naaz Parween (CampusCart)" <${smtp.from}>`,
     replyTo: smtp.from,
     to: email,
     subject,
@@ -260,8 +261,8 @@ export async function handler(event) {
         return json(200, {
           message:
             type === 'RESET'
-              ? `A 6-digit reset code and link have been sent to ${email} from CampusCart.`
-              : `A 6-digit verification code and link have been sent to ${email} from CampusCart.`,
+              ? `A 6-digit reset code and link have been sent to ${email} from ${smtp.from}.`
+              : `A 6-digit verification code and link have been sent to ${email} from ${smtp.from}.`,
           email,
           challenge: result.challenge,
           mode: 'standalone',

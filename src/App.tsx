@@ -144,10 +144,40 @@ export default function App() {
   }, []);
 
   function parseGoogleError(err: unknown): string {
-    const msgText = err instanceof Error ? err.message : 'Google sign-in failed. Please try again.';
-    if (msgText.includes('popup-closed-by-user')) return 'Sign-in window was closed before completing.';
-    if (msgText.includes('unauthorized-domain')) {
-      return 'Add this website domain in Firebase Authentication → Settings → Authorized domains.';
+    const code = (err as { code?: string })?.code || '';
+    const msgText = err instanceof Error ? err.message : String(err || 'Google sign-in failed. Please try again.');
+    const combined = `${code} ${msgText}`;
+
+    if (combined.includes('popup-closed-by-user')) {
+      return 'Sign-in window closed ho gaya. Dobara "Continue with Google" click karein.';
+    }
+    if (combined.includes('popup-blocked')) {
+      return 'Browser ne Google sign-in popup block kar diya. Popups allow karein aur phir try karein.';
+    }
+    if (combined.includes('unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" Firebase Authentication → Settings → Authorized domains mein add nahi hai.`;
+    }
+    if (combined.includes('operation-not-allowed')) {
+      return 'Firebase Console → Authentication → Sign-in method mein Google provider enable karein.';
+    }
+    if (combined.includes('operation-not-supported-in-this-environment') || combined.includes('web-storage-unsupported')) {
+      return 'Is browser/in-app view mein Google popup supported nahi hai. Chrome ya Safari mein open karke try karein.';
+    }
+    if (combined.includes('network-request-failed')) {
+      return 'Network issue aa gaya. Internet connection check karke dobara try karein.';
+    }
+    if (combined.includes('too-many-requests')) {
+      return 'Bahut zyada attempts ho gaye. Kuch minutes baad dobara try karein.';
+    }
+    if (combined.includes('account-exists-with-different-credential')) {
+      return 'Ye email dusre login method se registered hai. Usi method se sign in karein.';
+    }
+    if (combined.includes('internal-error')) {
+      return 'Google Sign-In mein temporary Firebase error aaya. Page refresh karke Chrome mein try karein.';
+    }
+    if (combined.includes('Missing or insufficient permissions') || combined.includes('permission-denied')) {
+      return 'Firebase permission error aaya. Page refresh karke dobara Google se sign in karein.';
     }
     try {
       const parsed = JSON.parse(msgText) as { error?: string };
@@ -155,7 +185,7 @@ export default function App() {
     } catch {
       // Plain text message
     }
-    return msgText;
+    return msgText || 'Google sign-in failed. Please try again.';
   }
 
   async function handleGoogleLogin() {
@@ -165,6 +195,11 @@ export default function App() {
       const cloudUser = await signInWithGoogle();
       setUser(cloudUser);
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const raw = err instanceof Error ? err.message : '';
+      if (code === 'auth/cancelled-popup-request' || raw.includes('cancelled-popup-request')) {
+        return;
+      }
       showMessage(parseGoogleError(err), 'error');
     } finally {
       setGoogleBusy(false);

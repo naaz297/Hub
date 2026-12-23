@@ -2,152 +2,177 @@
   "entities": {
     "UserProfile": {
       "title": "User Profile",
-      "description": "Private student or admin profile created upon verified sign-in.",
+      "description": "Private student, seller, or admin profile created upon verified sign-in.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID matching document ID."
-        },
-        "fullName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "User display name."
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 160,
-          "description": "Verified email address."
-        },
-        "college": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 140,
-          "description": "College or university name."
-        },
-        "phone": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 20,
-          "description": "Optional contact phone number."
-        },
-        "role": {
-          "type": "string",
-          "enum": ["STUDENT"],
-          "description": "Role field fixed to STUDENT on client writes."
-        },
-        "authProvider": {
-          "type": "string",
-          "enum": ["google", "password"],
-          "description": "Sign-in method used."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when profile was first created."
-        },
-        "lastLoginAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the most recent sign-in."
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "college": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "role": { "type": "string", "enum": ["STUDENT", "SELLER"] },
+        "authProvider": { "type": "string", "enum": ["google", "password"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "fullName", "email", "college", "phone", "role", "authProvider", "createdAt", "lastLoginAt"]
     },
-    "Order": {
-      "title": "Order",
-      "description": "Customer purchase order stored in the cloud for buyers and the store admin.",
+    "PlatformSettings": {
+      "title": "Platform Settings",
+      "description": "Admin-configurable CampusCart commission rate.",
       "type": "object",
       "properties": {
-        "orderNumber": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 40,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Readable order identifier."
-        },
-        "userId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Buyer Firebase Auth UID."
-        },
-        "customerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "Recipient full name."
-        },
-        "customerEmail": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 160,
-          "description": "Buyer verified email."
-        },
-        "customerPhone": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 15,
-          "description": "Recipient 10-digit mobile number."
-        },
-        "address": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 500,
-          "description": "Formatted delivery address."
-        },
-        "itemsSummary": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 800,
-          "description": "Human-readable list of ordered products."
-        },
-        "lineItems": {
-          "type": "array",
-          "description": "Bounded list (max 25) of ordered item objects."
-        },
-        "total": {
-          "type": "number",
-          "description": "Total order value in INR."
-        },
-        "method": {
-          "type": "string",
-          "enum": ["COD", "UPI", "PAYTM"],
-          "description": "Payment method selected by buyer."
-        },
-        "utr": {
-          "type": "string",
-          "maxLength": 12,
-          "description": "12-digit UTR number for UPI/Paytm, or empty string for COD."
-        },
-        "upiId": {
-          "type": "string",
-          "maxLength": 80,
-          "description": "Merchant UPI ID used for payment."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["PLACED", "PAYMENT_SUBMITTED", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"],
-          "description": "Current order lifecycle status."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when order was placed."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when order was last updated."
-        }
+        "commissionRate": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commissionRate", "updatedBy", "updatedAt"]
+    },
+    "SellerProfile": {
+      "title": "Seller Profile",
+      "description": "Public-safe multi-vendor seller profile without private bank or raw UPI credentials.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "college": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "SUSPENDED"] },
+        "onboardingStatus": { "type": "string", "enum": ["NOT_STARTED", "PENDING", "VERIFIED", "REJECTED"] },
+        "maskedUpiHint": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "hasBankAccount": { "type": "boolean" },
+        "gatewayVendorId": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "storeName",
+        "fullName",
+        "college",
+        "bio",
+        "status",
+        "onboardingStatus",
+        "maskedUpiHint",
+        "hasBankAccount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SellerPaymentAccount": {
+      "title": "Seller Payment Account",
+      "description": "Strictly private seller settlement details (never publicly readable, never stores PIN/OTP/password).",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payoutMethod": { "type": "string", "enum": ["UPI", "BANK", "BOTH"] },
+        "upiId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "maskedUpiId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "accountHolder": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "bankName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "accountNumberLast4": { "type": "string", "minLength": 0, "maxLength": 4 },
+        "ifscCode": { "type": "string", "minLength": 0, "maxLength": 15 },
+        "gatewayVendorId": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sellerId",
+        "payoutMethod",
+        "upiId",
+        "maskedUpiId",
+        "accountHolder",
+        "bankName",
+        "accountNumberLast4",
+        "ifscCode",
+        "verificationStatus",
+        "updatedAt"
+      ]
+    },
+    "MarketplaceProduct": {
+      "title": "Marketplace Product",
+      "description": "Student-listed multi-vendor product with moderation lifecycle.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numericId": { "type": "number" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sub": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "price": { "type": "number" },
+        "original": { "type": "number" },
+        "condition": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "quantity": { "type": "number" },
+        "college": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "contact": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "sellerUpiId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "images": { "type": "array" },
+        "status": { "type": "string", "enum": ["PENDING", "ACTIVE", "SOLD", "REJECTED"] },
+        "rejectionReason": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "sold": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "productId",
+        "numericId",
+        "sellerId",
+        "sellerName",
+        "storeName",
+        "name",
+        "description",
+        "category",
+        "sub",
+        "price",
+        "original",
+        "condition",
+        "quantity",
+        "college",
+        "contact",
+        "images",
+        "status",
+        "rejectionReason",
+        "sold",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order stored in the cloud for buyers, sellers, and the store admin.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "customerPhone": { "type": "string", "minLength": 10, "maxLength": 15 },
+        "address": { "type": "string", "minLength": 8, "maxLength": 500 },
+        "itemsSummary": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "lineItems": { "type": "array" },
+        "total": { "type": "number" },
+        "method": { "type": "string", "enum": ["COD", "UPI", "PAYTM", "GATEWAY"] },
+        "utr": { "type": "string", "maxLength": 12 },
+        "upiId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["PLACED", "PAYMENT_SUBMITTED", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED", "REFUNDED"] },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "sellerUpiId": { "type": "string", "maxLength": 100 },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "commissionUtr": { "type": "string", "maxLength": 12 },
+        "sellerAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED", "REFUNDED"] },
+        "settlementStatus": { "type": "string", "enum": ["PENDING", "PROCESSING", "SETTLED", "FAILED", "REFUNDED"] },
+        "gatewayOrderId": { "type": "string", "maxLength": 100 },
+        "idempotencyKey": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "orderNumber",
@@ -167,21 +192,99 @@
         "updatedAt"
       ]
     },
+    "SellerSettlement": {
+      "title": "Seller Settlement",
+      "description": "Commission split and seller payout record per order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "grossAmount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "sellerAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["COD", "UPI", "PAYTM", "GATEWAY"] },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED", "REFUNDED"] },
+        "settlementStatus": { "type": "string", "enum": ["PENDING", "PROCESSING", "SETTLED", "FAILED", "REFUNDED"] },
+        "gatewayTransferId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId",
+        "orderNumber",
+        "buyerId",
+        "sellerId",
+        "sellerName",
+        "grossAmount",
+        "commissionRate",
+        "commissionAmount",
+        "sellerAmount",
+        "paymentMethod",
+        "paymentStatus",
+        "settlementStatus",
+        "gatewayTransferId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app order and settlement notifications for sellers and buyers.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["ORDER_PLACED", "ORDER_UPDATED", "PRODUCT_APPROVED", "PRODUCT_REJECTED", "PAYOUT_SETTLED", "REFUND_UPDATE"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "orderNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "type", "title", "message", "orderNumber", "read", "createdAt"]
+    },
+    "RefundRequest": {
+      "title": "Refund Request",
+      "description": "Buyer refund or dispute request managed by admin.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sellerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["REQUESTED", "APPROVED", "PROCESSED", "REJECTED"] },
+        "adminNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId",
+        "orderNumber",
+        "buyerId",
+        "buyerName",
+        "sellerId",
+        "amount",
+        "reason",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AdminRecord": {
       "title": "Admin Record",
       "description": "Marker document granting elevated read/manage access to the store owner.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "createdAt"]
     }
@@ -191,9 +294,37 @@
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profiles readable only by owner or verified admin."
     },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform configuration such as commission percentage."
+    },
+    "/sellerProfiles/{sellerId}": {
+      "schema": { "$ref": "#/entities/SellerProfile" },
+      "description": "Public-safe seller profiles without raw payment credentials."
+    },
+    "/sellerPaymentAccounts/{sellerId}": {
+      "schema": { "$ref": "#/entities/SellerPaymentAccount" },
+      "description": "Strictly private seller payment details (owner or admin only)."
+    },
+    "/marketplaceProducts/{productId}": {
+      "schema": { "$ref": "#/entities/MarketplaceProduct" },
+      "description": "Multi-vendor product listings with approval status."
+    },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders readable by buyer or verified admin; status managed by admin."
+      "description": "Customer orders readable by buyer, seller, or verified admin."
+    },
+    "/sellerSettlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/SellerSettlement" },
+      "description": "Commission splits and seller settlement records."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user marketplace notifications."
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/RefundRequest" },
+      "description": "Buyer refund and dispute records."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
