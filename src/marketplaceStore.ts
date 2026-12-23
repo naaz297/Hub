@@ -354,6 +354,8 @@ export async function saveMarketplaceProduct(input: {
   try {
     if (input.existingDocId) {
       await updateDoc(doc(db, 'marketplaceProducts', docId), {
+        sellerName: input.sellerName.trim().slice(0, 120) || 'Student',
+        storeName: input.storeName.trim().slice(0, 80) || input.sellerName.trim().slice(0, 80) || 'Campus Store',
         name: input.name.trim().slice(0, 120),
         description: input.description.trim().slice(0, 1000),
         category: input.category.trim().slice(0, 80),

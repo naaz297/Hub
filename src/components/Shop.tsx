@@ -20,7 +20,6 @@ import {
   fetchCommissionRate,
   fetchMyPaymentAccount,
   fetchMySellerProducts,
-  fetchMySellerProfile,
   saveMarketplaceProduct,
   toggleSellerProductSold,
   validateUpiHandle,
@@ -63,6 +62,7 @@ const none: Filters = {
 interface SellForm {
   id?: number;
   cloudDocId?: string;
+  sellerName: string;
   name: string;
   description: string;
   category: string;
@@ -78,7 +78,8 @@ interface SellForm {
   images: string[];
 }
 
-const blankForm = (college: string): SellForm => ({
+const blankForm = (college: string, sellerName = ''): SellForm => ({
+  sellerName,
   name: '',
   description: '',
   category: catalogue[0][0],
@@ -540,6 +541,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
     setForm({
       id: p.id,
       cloudDocId: p.cloudDocId,
+      sellerName: p.seller || '',
       name: p.name,
       description: p.description,
       category: p.category,
@@ -588,20 +590,22 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
       setMsg('Enter a valid Seller UPI ID (e.g. yourname@paytm or yourname@oksbi)');
       return;
     }
+    const cleanSellerName = form.sellerName.trim();
+    if (!cleanSellerName || cleanSellerName.length < 2) {
+      setMsg('Enter a seller name (at least 2 characters)');
+      return;
+    }
     if (user.firebaseUid) {
       const uid = user.firebaseUid;
       try {
-        const [sellerProfile, paymentAcct] = await Promise.all([
-          fetchMySellerProfile(uid),
-          cleanSellerUpi ? Promise.resolve(null) : fetchMyPaymentAccount(uid),
-        ]);
+        const paymentAcct = cleanSellerUpi ? null : await fetchMyPaymentAccount(uid);
         const effectiveSellerUpi = cleanSellerUpi || paymentAcct?.upiId?.trim() || '';
         const savedRecord = await saveMarketplaceProduct({
           existingDocId: form.cloudDocId,
           numericId: form.id,
           sellerId: uid,
-          sellerName: user.fullName,
-          storeName: sellerProfile?.storeName || user.fullName,
+          sellerName: cleanSellerName,
+          storeName: cleanSellerName,
           name: form.name,
           description: form.description,
           category: form.category,
@@ -638,7 +642,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
       price: Number(form.price),
       original: form.original ? Number(form.original) : 0,
       quantity: Math.max(1, Number(form.quantity) || 1),
-      seller: user.fullName,
+      seller: cleanSellerName,
     };
     try {
       const updated = await api<Product[]>(
@@ -1153,7 +1157,20 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
                 </p>
               );
             })()}
-            <p className="text-sm text-[#6b5c60]">Seller: <b>{user.fullName}</b></p>
+            <label className="text-sm font-medium">
+              <span className="mb-1 block">Seller name *</span>
+              <input
+                required
+                minLength={2}
+                maxLength={80}
+                value={form.sellerName}
+                onChange={e => setField('sellerName', e.target.value)}
+                placeholder="Enter your seller or store name"
+              />
+              <span className="mt-1 block text-xs font-normal text-[#6b5c60]">
+                This name will be shown to buyers on your listing.
+              </span>
+            </label>
             <button type="submit" className="min-h-[46px] text-base">
               {form.id ? 'Save changes' : 'Publish listing'}
             </button>

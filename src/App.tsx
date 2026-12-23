@@ -149,35 +149,35 @@ export default function App() {
     const combined = `${code} ${msgText}`;
 
     if (combined.includes('popup-closed-by-user')) {
-      return 'Sign-in window closed ho gaya. Dobara "Continue with Google" click karein.';
+      return 'Sign-in window was closed. Please click "Continue with Google" again.';
     }
     if (combined.includes('popup-blocked')) {
-      return 'Browser ne Google sign-in popup block kar diya. Popups allow karein aur phir try karein.';
+      return 'Your browser blocked the Google sign-in popup. Please allow popups and try again.';
     }
     if (combined.includes('unauthorized-domain')) {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-      return `Domain "${host}" Firebase Authentication → Settings → Authorized domains mein add nahi hai.`;
+      return `Domain "${host}" is not added under Firebase Authentication → Settings → Authorized domains.`;
     }
     if (combined.includes('operation-not-allowed')) {
-      return 'Firebase Console → Authentication → Sign-in method mein Google provider enable karein.';
+      return 'Please enable the Google sign-in provider in Firebase Console → Authentication → Sign-in method.';
     }
     if (combined.includes('operation-not-supported-in-this-environment') || combined.includes('web-storage-unsupported')) {
-      return 'Is browser/in-app view mein Google popup supported nahi hai. Chrome ya Safari mein open karke try karein.';
+      return 'Google sign-in popups are not supported in this browser or in-app view. Please open in Chrome or Safari and try again.';
     }
     if (combined.includes('network-request-failed')) {
-      return 'Network issue aa gaya. Internet connection check karke dobara try karein.';
+      return 'Network error. Please check your internet connection and try again.';
     }
     if (combined.includes('too-many-requests')) {
-      return 'Bahut zyada attempts ho gaye. Kuch minutes baad dobara try karein.';
+      return 'Too many attempts. Please wait a few minutes and try again.';
     }
     if (combined.includes('account-exists-with-different-credential')) {
-      return 'Ye email dusre login method se registered hai. Usi method se sign in karein.';
+      return 'This email is already registered with a different sign-in method. Please sign in using that method.';
     }
     if (combined.includes('internal-error')) {
-      return 'Google Sign-In mein temporary Firebase error aaya. Page refresh karke Chrome mein try karein.';
+      return 'Temporary Firebase error during Google Sign-In. Please refresh the page and try again in Chrome.';
     }
     if (combined.includes('Missing or insufficient permissions') || combined.includes('permission-denied')) {
-      return 'Firebase permission error aaya. Page refresh karke dobara Google se sign in karein.';
+      return 'Firebase permission error. Please refresh the page and sign in with Google again.';
     }
     try {
       const parsed = JSON.parse(msgText) as { error?: string };

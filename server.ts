@@ -978,10 +978,11 @@ app.post('/api/products', requireAuth, (req: AuthRequest, res) => {
     return;
   }
 
+  const rawSeller = typeof b.seller === 'string' && b.seller.trim() ? b.seller.trim().slice(0, 80) : '';
   db.products.push({
     id: db.nextProductId++,
     sellerId: user.id,
-    seller: user.fullName,
+    seller: rawSeller || user.fullName,
     name,
     description,
     category: category || 'Gifts & Others',
@@ -1020,6 +1021,9 @@ app.put('/api/products/:id', requireAuth, (req: AuthRequest, res) => {
       return;
     }
     product.name = b.name.trim().slice(0, 120);
+    if (typeof b.seller === 'string' && b.seller.trim().length >= 2) {
+      product.seller = b.seller.trim().slice(0, 80);
+    }
     product.description = typeof b.description === 'string' ? b.description.trim().slice(0, 1000) : product.description;
     product.category = typeof b.category === 'string' ? b.category.trim() : product.category;
     product.sub = typeof b.sub === 'string' ? b.sub.trim() : product.sub;

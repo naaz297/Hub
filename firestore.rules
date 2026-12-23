@@ -476,7 +476,7 @@ service cloud.firestore {
           (isVerified()
             && existing().sellerId == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'description', 'category', 'sub', 'price', 'original',
+              'sellerName', 'storeName', 'name', 'description', 'category', 'sub', 'price', 'original',
               'condition', 'quantity', 'college', 'contact', 'sellerUpiId', 'images', 'sold', 'status', 'updatedAt'
             ])
             && (
