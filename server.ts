@@ -1062,7 +1062,7 @@ app.post('/api/:kind(cart|wish)/:id', requireAuth, (req: AuthRequest, res) => {
   const kind = req.params.kind;
   const productId = Number(req.params.id);
   const product = db.products.find(p => p.id === productId && p.active);
-  if (!product || product.sellerId === req.authUserId) {
+  if (!product) {
     res.json(listProductsForUser(req.authUserId!));
     return;
   }
@@ -1161,7 +1161,7 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
   }
 
   const candidates = productId
-    ? db.products.filter(p => p.id === productId && p.active && !p.sold && p.quantity > 0 && p.sellerId !== userId)
+    ? db.products.filter(p => p.id === productId && p.active && !p.sold && p.quantity > 0)
     : db.carts
         .filter(c => c.userId === userId)
         .map(c => db.products.find(p => p.id === c.productId && p.active && !p.sold && p.quantity > 0))
@@ -1196,6 +1196,19 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
     Boolean(sellerUpiId) &&
     sellerUpiId.toLowerCase() !== upiId.toLowerCase() &&
     split.commissionAmount > 0;
+
+  if (isSplitUpi && method === 'COD') {
+    if (!/^\d{12}$/.test(commissionUtr)) {
+      res.status(400).json({
+        detail: `Mandatory: Pay CampusCart ${split.commissionRate}% commission (₹${split.commissionAmount}) to ${upiId} and enter the 12-digit UTR number`,
+      });
+      return;
+    }
+    if (isUtrUsed(commissionUtr)) {
+      res.status(400).json({ detail: 'This 12-digit Commission UTR number has already been used' });
+      return;
+    }
+  }
 
   if (method === 'UPI' || method === 'PAYTM') {
     if (!/^\d{12}$/.test(utr)) {
@@ -1249,11 +1262,11 @@ app.post('/api/orders', requireAuth, (req: AuthRequest, res) => {
     address: formattedAddress,
     deliveryAddress,
     utr: method === 'COD' ? null : utr,
-    upiId: method === 'COD' ? null : upiId,
-    sellerUpiId: method === 'COD' ? null : sellerUpiId || null,
+    upiId: method === 'COD' && !isSplitUpi ? null : upiId,
+    sellerUpiId: sellerUpiId || null,
     commissionRate: split.commissionRate,
     commissionAmount: split.commissionAmount,
-    commissionUtr: method === 'COD' || !isSplitUpi ? null : commissionUtr,
+    commissionUtr: !isSplitUpi ? null : commissionUtr,
     sellerAmount: split.sellerAmount,
     lineItems,
     createdAt: new Date().toISOString(),

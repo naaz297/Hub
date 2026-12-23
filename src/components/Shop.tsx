@@ -142,16 +142,14 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
             )}
           </button>
 
-          {!p.mine && (
-            <button
-              type="button"
-              onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
-              aria-label={p.wished ? 'Remove from wishlist' : 'Add to wishlist'}
-              className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full !border !border-[#eadcd8] !bg-white/95 !p-0 !text-[#6e1f35] shadow-sm hover:!bg-[#f6e1e1]"
-            >
-              <Heart className={`h-4 w-4 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
+            aria-label={p.wished ? 'Remove from wishlist' : 'Add to wishlist'}
+            className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full !border !border-[#eadcd8] !bg-white/95 !p-0 !text-[#6e1f35] shadow-sm hover:!bg-[#f6e1e1]"
+          >
+            <Heart className={`h-4 w-4 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
+          </button>
 
           {discount > 0 && !p.sold && (
             <span className="pointer-events-none absolute left-2 top-2 rounded-lg bg-green-700 px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
@@ -186,62 +184,65 @@ function Card({ p, act, onBuyNow, onOpen, edit }: CardProps) {
         </p>
       </div>
 
-      {p.mine ? (
-        <div className="grid gap-1.5 pt-1">
-          <button type="button" className={soft + ' min-h-[36px] !py-1.5 text-xs'} onClick={() => edit(p)}>
-            Edit
-          </button>
-          <button
-            type="button"
-            className={soft + ' min-h-[36px] !py-1.5 text-xs'}
-            onClick={() => act('/products/' + p.id, 'PUT', { sold: !p.sold })}
-          >
-            {p.sold ? 'Mark available' : 'Mark as sold'}
-          </button>
-          <button
-            type="button"
-            className="min-h-[36px] !py-1.5 text-xs"
-            onClick={() => act('/products/' + p.id, 'DELETE')}
-          >
-            Delete
-          </button>
-        </div>
-      ) : (
-        <div className="grid gap-1.5 pt-1">
-          <button
-            type="button"
-            className={`flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs ${
-              p.wished
-                ? '!border !border-[#6e1f35] !bg-[#f6e1e1] !text-[#6e1f35]'
-                : soft
-            }`}
-            onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
-          >
-            <Heart className={`h-3.5 w-3.5 shrink-0 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
-            {p.wished ? 'Wishlisted' : 'Wishlist'}
-          </button>
-          {!p.sold && (
-            <>
-              <button
-                type="button"
-                className={soft + ' flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs'}
-                onClick={() => act('/cart/' + p.id, p.inCart ? 'DELETE' : 'POST')}
-              >
-                <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
-                {p.inCart ? 'In cart' : 'Add to cart'}
-              </button>
-              <button
-                type="button"
-                className="flex min-h-[38px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-2 text-xs shadow-sm"
-                onClick={() => onBuyNow(p)}
-              >
-                <Zap className="h-3.5 w-3.5 shrink-0 fill-current" />
-                Buy now
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      <div className="grid gap-1.5 pt-1">
+        <button
+          type="button"
+          className={`flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs ${
+            p.wished
+              ? '!border !border-[#6e1f35] !bg-[#f6e1e1] !text-[#6e1f35]'
+              : soft
+          }`}
+          onClick={() => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
+        >
+          <Heart className={`h-3.5 w-3.5 shrink-0 ${p.wished ? 'fill-[#6e1f35]' : ''}`} />
+          {p.wished ? 'Wishlisted' : 'Wishlist'}
+        </button>
+        {!p.sold && (
+          <>
+            <button
+              type="button"
+              className={soft + ' flex min-h-[36px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-1.5 text-xs'}
+              onClick={() => act('/cart/' + p.id, p.inCart ? 'DELETE' : 'POST')}
+            >
+              <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+              {p.inCart ? 'In cart' : 'Add to cart'}
+            </button>
+            <button
+              type="button"
+              className="flex min-h-[38px] items-center justify-center gap-1 whitespace-nowrap !px-2 !py-2 text-xs shadow-sm"
+              onClick={() => onBuyNow(p)}
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0 fill-current" />
+              Buy now
+            </button>
+          </>
+        )}
+        {p.mine && (
+          <div className="mt-1 grid grid-cols-3 gap-1 border-t border-[#f3e7e3] pt-1.5">
+            <button
+              type="button"
+              className={soft + ' min-h-[30px] !px-1 !py-1 text-[10px]'}
+              onClick={() => edit(p)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className={soft + ' min-h-[30px] !px-1 !py-1 text-[10px]'}
+              onClick={() => act('/products/' + p.id, 'PUT', { sold: !p.sold })}
+            >
+              {p.sold ? 'Open' : 'Sold'}
+            </button>
+            <button
+              type="button"
+              className="min-h-[30px] !border !border-red-200 !bg-red-50 !px-1 !py-1 text-[10px] !text-red-800 hover:!bg-red-100"
+              onClick={() => act('/products/' + p.id, 'DELETE')}
+            >
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
     </article>
   );
 }

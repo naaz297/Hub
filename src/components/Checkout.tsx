@@ -161,16 +161,20 @@ export function Checkout({
   const commPaytmLink = `paytmmp://pay?pa=${encAdminUpi}&pn=CampusCart&am=${split.commissionAmount}&cu=INR&tn=${encodeURIComponent(`CampusCart ${split.commissionRate}% Commission`)}`;
 
   useEffect(() => {
-    if (!(method === 'UPI' || method === 'PAYTM') || total <= 0) return;
+    if (total <= 0) return;
     const opts = {
       width: 240,
       margin: 1,
       color: { dark: '#2b2628', light: '#ffffff' },
     };
     if (isSplitUpi) {
-      QRCode.toDataURL(sellerUpiLink, opts).then(setSellerQr).catch(() => setSellerQr(''));
-      QRCode.toDataURL(commUpiLink, opts).then(setCommQr).catch(() => setCommQr(''));
-    } else if (upiId) {
+      if (method === 'UPI' || method === 'PAYTM') {
+        QRCode.toDataURL(sellerUpiLink, opts).then(setSellerQr).catch(() => setSellerQr(''));
+      }
+      if (method === 'UPI' || method === 'PAYTM' || method === 'COD') {
+        QRCode.toDataURL(commUpiLink, opts).then(setCommQr).catch(() => setCommQr(''));
+      }
+    } else if ((method === 'UPI' || method === 'PAYTM') && upiId) {
       QRCode.toDataURL(upiLink, opts).then(setQr).catch(() => setQr(''));
     }
   }, [upiLink, sellerUpiLink, commUpiLink, isSplitUpi, method, upiId, total]);
@@ -238,14 +242,20 @@ export function Checkout({
       setStep('review');
       return;
     }
+    if (isSplitUpi && method === 'COD') {
+      if (!/^\d{12}$/.test(commissionUtr.trim())) {
+        fail(`Mandatory: Pay CampusCart ${split.commissionRate}% commission (₹${split.commissionAmount}) to ${upiId} and enter the 12-digit UTR number to place order`);
+        return;
+      }
+    }
     if (method === 'UPI' || method === 'PAYTM') {
       if (isSplitUpi) {
         if (!/^\d{12}$/.test(utr.trim())) {
-          fail(`Step 1: Pay ₹${split.sellerAmount} to seller (${primarySellerUpi}) and enter the 12-digit UTR number`);
+          fail(`Step 1: Scan Seller QR & pay ₹${split.sellerAmount} to ${primarySellerUpi}, then enter the 12-digit Seller UTR`);
           return;
         }
         if (!/^\d{12}$/.test(commissionUtr.trim())) {
-          fail(`Step 2: Pay ₹${split.commissionAmount} (${split.commissionRate}% commission) to ${upiId} and enter the 12-digit UTR number`);
+          fail(`Step 2 (Mandatory): Pay ₹${split.commissionAmount} (${split.commissionRate}% commission) to ${upiId}, then enter the 12-digit Commission UTR`);
           return;
         }
         if (commissionUtr.trim() === utr.trim()) {
@@ -312,7 +322,7 @@ export function Checkout({
           commissionRate: split.commissionRate,
           commissionAmount: split.commissionAmount,
           commissionUtr:
-            method === 'COD' || method === 'GATEWAY' || !isSplitUpi ? undefined : commissionUtr.trim(),
+            method === 'GATEWAY' || !isSplitUpi ? undefined : commissionUtr.trim(),
           sellerAmount: split.sellerAmount,
           gatewayOrderId,
           idempotencyKey,
@@ -348,7 +358,7 @@ export function Checkout({
           productId,
           quantities,
           utr: method === 'COD' ? null : utr.trim(),
-          commissionUtr: method === 'COD' || !isSplitUpi ? null : commissionUtr.trim(),
+          commissionUtr: !isSplitUpi ? null : commissionUtr.trim(),
         });
       }
       setPlacedOrder(order);
@@ -436,7 +446,9 @@ export function Checkout({
             <Truck className="h-4 w-4 shrink-0 text-green-700" />
             <span>
               {placedOrder.method === 'COD'
-                ? 'Pay cash when your order is delivered.'
+                ? placedOrder.commissionUtr
+                  ? `Commission (${placedOrder.upiId || upiId}) will be verified shortly. Pay remaining ₹${placedOrder.sellerAmount ?? placedOrder.total} cash on delivery.`
+                  : 'Pay cash when your order is delivered.'
                 : placedOrder.commissionUtr && placedOrder.sellerUpiId
                   ? `Both payments (${placedOrder.sellerUpiId} & ${placedOrder.upiId || upiId}) will be verified shortly.`
                   : `Payment to ${placedOrder.upiId || upiId} will be verified shortly.`}
@@ -471,6 +483,21 @@ export function Checkout({
       </div>
     );
   }
+
+  const validSellerUtr = /^\d{12}$/.test(utr.trim());
+  const validCommUtr = /^\d{12}$/.test(commissionUtr.trim());
+  const paymentReady =
+    step !== 'payment'
+      ? true
+      : isSplitUpi
+        ? method === 'COD'
+          ? validCommUtr
+          : method === 'UPI' || method === 'PAYTM'
+            ? validSellerUtr && validCommUtr && utr.trim() !== commissionUtr.trim()
+            : true
+        : method === 'UPI' || method === 'PAYTM'
+          ? validSellerUtr
+          : true;
 
   const primaryCtaLabel = busy
     ? 'Placing order...'
@@ -732,7 +759,11 @@ export function Checkout({
                   <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-green-700" />
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-[#2b2628]">Cash on Delivery (COD)</p>
-                    <p className="text-xs text-[#6b5c60]">Pay in cash when your order arrives at your hostel or door.</p>
+                    <p className="text-xs text-[#6b5c60]">
+                      {isSplitUpi
+                        ? `Pay ₹${split.commissionAmount} (${split.commissionRate}% fee) now via UPI; remaining ₹${split.sellerAmount} cash on delivery.`
+                        : 'Pay in cash when your order arrives at your hostel or door.'}
+                    </p>
                   </div>
                   <b className="shrink-0 text-sm text-[#6e1f35] tabular-nums">₹{total}</b>
                 </label>
@@ -807,6 +838,64 @@ export function Checkout({
                     </div>
                     <b className="shrink-0 text-sm text-[#6e1f35] tabular-nums">₹{total}</b>
                   </label>
+                )}
+
+                {method === 'COD' && isSplitUpi && (
+                  <div className="grid justify-items-center gap-3 rounded-2xl border-2 border-[#6e1f35]/30 bg-[#fdf9f6] p-4 text-center">
+                    <p className="text-sm font-bold text-[#2b2628]">
+                      Required: Pay CampusCart Commission ({split.commissionRate}%) —{' '}
+                      <span className="text-[#6e1f35] tabular-nums">₹{split.commissionAmount}</span>
+                    </p>
+                    <p className="text-xs text-[#5c4f52]">
+                      Pay <b>₹{split.commissionAmount}</b> now to CampusCart UPI. Remaining{' '}
+                      <b>₹{split.sellerAmount}</b> cash pay to seller ({primarySellerName}) on delivery.
+                    </p>
+
+                    {commQr && (
+                      <div className="rounded-2xl border border-[#eadcd8] bg-white p-2.5 shadow-sm">
+                        <img
+                          src={commQr}
+                          alt={`CampusCart commission QR code for ₹${split.commissionAmount}`}
+                          className="h-36 w-36 sm:h-44 sm:w-44"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#eadcd8] bg-white px-3 py-2">
+                      <span className="text-xs text-[#6b5c60]">CampusCart UPI:</span>
+                      <b className="break-all font-mono text-sm text-[#2b2628]">{upiId}</b>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(upiId, setCopiedComm)}
+                        className="flex min-h-[34px] items-center gap-1 !bg-[#f6e1e1] !px-2.5 !py-1 text-xs !text-[#6e1f35] hover:!bg-[#ead0d0]"
+                      >
+                        {copiedComm ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedComm ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+
+                    <a
+                      href={commUpiLink}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#6e1f35] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#561729]"
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                      Pay Commission ₹{split.commissionAmount}
+                    </a>
+
+                    <div className="w-full max-w-sm text-left">
+                      <label className="text-xs font-semibold text-[#463b3e]">
+                        Commission 12-digit UTR (Required to place order) *
+                        <input
+                          inputMode="numeric"
+                          maxLength={12}
+                          placeholder="e.g. 412345678902"
+                          value={commissionUtr}
+                          onChange={e => setCommissionUtr(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                          className="mt-1 font-mono"
+                        />
+                      </label>
+                    </div>
+                  </div>
                 )}
 
                 {(method === 'UPI' || method === 'PAYTM') && isSplitUpi && (
@@ -1005,12 +1094,22 @@ export function Checkout({
 
           <button
             type="button"
-            disabled={busy}
-            className="mt-2 hidden min-h-[48px] w-full text-base shadow-sm lg:block"
+            disabled={busy || !paymentReady}
+            className="mt-2 hidden min-h-[48px] w-full text-base shadow-sm disabled:cursor-not-allowed disabled:opacity-50 lg:block"
             onClick={step === 'review' ? continueToPayment : placeOrder}
           >
             {primaryCtaLabel}
           </button>
+
+          {step === 'payment' && !paymentReady && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+              {isSplitUpi
+                ? method === 'COD'
+                  ? `Pay ₹${split.commissionAmount} (${split.commissionRate}% commission) to ${upiId} and enter the 12-digit UTR to place your order.`
+                  : `Scan both QRs (Seller ₹${split.sellerAmount} + Commission ₹${split.commissionAmount}) and enter both 12-digit UTRs to place your order.`
+                : `Pay ₹${total} to ${upiId} and enter the 12-digit UTR to place your order.`}
+            </p>
+          )}
 
           <p className="flex items-center gap-1.5 pt-1 text-xs text-[#6b5c60]">
             <ShieldCheck className="h-4 w-4 shrink-0 text-green-700" />
@@ -1030,8 +1129,8 @@ export function Checkout({
           </div>
           <button
             type="button"
-            disabled={busy}
-            className="min-h-[46px] min-w-40 px-5 text-sm shadow-md sm:min-w-48 sm:text-base"
+            disabled={busy || !paymentReady}
+            className="min-h-[46px] min-w-40 px-5 text-sm shadow-md disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-48 sm:text-base"
             onClick={step === 'review' ? continueToPayment : placeOrder}
           >
             {busy ? 'Placing order...' : step === 'review' ? 'Continue' : 'Place Order'}

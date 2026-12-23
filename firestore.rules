@@ -225,12 +225,29 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function requiresCommissionUtr(data) {
+      return data.method != 'GATEWAY'
+        && ('sellerUpiId' in data)
+        && data.sellerUpiId is string
+        && data.sellerUpiId != ''
+        && data.sellerUpiId.lower() != data.upiId.lower()
+        && ('commissionAmount' in data)
+        && data.commissionAmount is number
+        && data.commissionAmount > 0;
+    }
+
     function isValidInitialOrderStatus(data) {
-      return (data.method == 'COD' && data.status == 'PLACED' && data.utr == '')
-        || ((data.method == 'UPI' || data.method == 'PAYTM')
-            && data.status == 'PAYMENT_SUBMITTED'
-            && data.utr.matches('^[0-9]{12}$'))
-        || (data.method == 'GATEWAY' && data.status == 'PAYMENT_SUBMITTED');
+      return (!requiresCommissionUtr(data)
+          || (('commissionUtr' in data)
+              && data.commissionUtr.matches('^[0-9]{12}$')
+              && (data.method == 'COD' || data.commissionUtr != data.utr)))
+        && (
+          (data.method == 'COD' && data.status == 'PLACED' && data.utr == '')
+          || ((data.method == 'UPI' || data.method == 'PAYTM')
+              && data.status == 'PAYMENT_SUBMITTED'
+              && data.utr.matches('^[0-9]{12}$'))
+          || (data.method == 'GATEWAY' && data.status == 'PAYMENT_SUBMITTED')
+        );
     }
 
     function isValidSettlement(data) {

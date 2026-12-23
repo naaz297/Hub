@@ -263,6 +263,14 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
   }));
   const cleanTotal = Math.max(1, Math.round(Number(input.total) || 1));
 
+  const cleanCommUtr = input.commissionUtr
+    ? input.commissionUtr.replace(/\D/g, '').slice(0, 12)
+    : '';
+  const keepUpiId =
+    cleanMethod === 'UPI' ||
+    cleanMethod === 'PAYTM' ||
+    (cleanMethod === 'COD' && Boolean(cleanCommUtr || input.sellerUpiId));
+  const payloadUpiId = keepUpiId ? input.upiId.trim().slice(0, 80) : '';
   const payload: Record<string, unknown> = {
     orderNumber: orderId,
     userId: fbUser.uid,
@@ -275,7 +283,7 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
     total: cleanTotal,
     method: cleanMethod,
     utr: cleanUtr,
-    upiId: cleanMethod === 'COD' || cleanMethod === 'GATEWAY' ? '' : input.upiId.trim().slice(0, 80),
+    upiId: payloadUpiId,
     status: initialStatus,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -286,10 +294,7 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
   if (input.sellerUpiId) payload.sellerUpiId = input.sellerUpiId.trim().slice(0, 100);
   if (typeof input.commissionRate === 'number') payload.commissionRate = input.commissionRate;
   if (typeof input.commissionAmount === 'number') payload.commissionAmount = input.commissionAmount;
-  if (input.commissionUtr) {
-    const cleanCommUtr = input.commissionUtr.replace(/\D/g, '').slice(0, 12);
-    if (cleanCommUtr) payload.commissionUtr = cleanCommUtr;
-  }
+  if (cleanCommUtr) payload.commissionUtr = cleanCommUtr;
   if (typeof input.sellerAmount === 'number') payload.sellerAmount = input.sellerAmount;
   payload.paymentStatus = 'PENDING';
   payload.settlementStatus = 'PENDING';
@@ -310,13 +315,13 @@ export async function createCloudOrder(input: CreateCloudOrderInput): Promise<Or
     status: initialStatus,
     address: input.address,
     utr: cleanUtr || null,
-    upiId: cleanMethod === 'COD' || cleanMethod === 'GATEWAY' ? null : input.upiId,
+    upiId: payloadUpiId || null,
     sellerId: input.sellerId,
     sellerName: input.sellerName,
     sellerUpiId: input.sellerUpiId ? input.sellerUpiId.trim().slice(0, 100) : undefined,
     commissionRate: input.commissionRate,
     commissionAmount: input.commissionAmount,
-    commissionUtr: input.commissionUtr ? input.commissionUtr.replace(/\D/g, '').slice(0, 12) || null : null,
+    commissionUtr: cleanCommUtr || null,
     sellerAmount: input.sellerAmount,
     paymentStatus: 'PENDING',
     settlementStatus: 'PENDING',

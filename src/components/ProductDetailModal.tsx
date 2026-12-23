@@ -157,7 +157,7 @@ export default function ProductDetailModal({
                 )}
               </div>
 
-              {!product.mine && !product.sold && maxQty > 1 && (
+              {!product.sold && maxQty > 1 && (
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-semibold">Quantity:</span>
                   <div className="flex items-center overflow-hidden rounded-xl border border-[#eadcd8] bg-white">
@@ -183,64 +183,67 @@ export default function ProductDetailModal({
               )}
             </div>
 
-            {product.mine ? (
-              <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  className="min-h-[44px] !border !border-[#6e1f35] !bg-white !text-[#6e1f35] hover:!bg-[#f6e1e1]"
-                  onClick={() => onEdit?.(product)}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap !border !px-3 text-sm ${
+                    product.wished
+                      ? '!border-[#6e1f35] !bg-[#f6e1e1] !text-[#6e1f35]'
+                      : '!border-[#6e1f35] !bg-white !text-[#6e1f35] hover:!bg-[#f6e1e1]'
+                  }`}
+                  onClick={() => onToggleWish(product)}
                 >
-                  Edit
+                  <Heart className={`h-4 w-4 shrink-0 ${product.wished ? 'fill-[#6e1f35]' : ''}`} />
+                  {product.wished ? 'Wishlisted' : 'Wishlist'}
                 </button>
-                <button
-                  type="button"
-                  className="min-h-[44px] !border !border-[#6e1f35] !bg-white !text-[#6e1f35] hover:!bg-[#f6e1e1]"
-                  onClick={() => onToggleSold?.(product)}
-                >
-                  {product.sold ? 'Mark available' : 'Mark sold'}
-                </button>
-                <button type="button" className="min-h-[44px]" onClick={() => onDelete?.(product)}>
-                  Delete
-                </button>
-              </div>
-            ) : (
-              <div className="grid gap-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap !border !px-3 text-sm ${
-                      product.wished
-                        ? '!border-[#6e1f35] !bg-[#f6e1e1] !text-[#6e1f35]'
-                        : '!border-[#6e1f35] !bg-white !text-[#6e1f35] hover:!bg-[#f6e1e1]'
-                    }`}
-                    onClick={() => onToggleWish(product)}
-                  >
-                    <Heart className={`h-4 w-4 shrink-0 ${product.wished ? 'fill-[#6e1f35]' : ''}`} />
-                    {product.wished ? 'Wishlisted' : 'Wishlist'}
-                  </button>
-                  {!product.sold && (
-                    <button
-                      type="button"
-                      className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap !border !border-[#6e1f35] !bg-white !px-3 text-sm !text-[#6e1f35] hover:!bg-[#f6e1e1]"
-                      onClick={() => onToggleCart(product)}
-                    >
-                      <ShoppingCart className="h-4 w-4 shrink-0" />
-                      {product.inCart ? 'In Cart' : 'Add to Cart'}
-                    </button>
-                  )}
-                </div>
                 {!product.sold && (
                   <button
                     type="button"
-                    className="flex min-h-[48px] w-full items-center justify-center gap-2 py-3 text-base shadow-md tabular-nums"
-                    onClick={() => onBuyNow(product, qty)}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap !border !border-[#6e1f35] !bg-white !px-3 text-sm !text-[#6e1f35] hover:!bg-[#f6e1e1]"
+                    onClick={() => onToggleCart(product)}
                   >
-                    <Zap className="h-4 w-4 fill-current" />
-                    Buy Now · ₹{product.price * qty}
+                    <ShoppingCart className="h-4 w-4 shrink-0" />
+                    {product.inCart ? 'In Cart' : 'Add to Cart'}
                   </button>
                 )}
               </div>
-            )}
+              {!product.sold && (
+                <button
+                  type="button"
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 py-3 text-base shadow-md tabular-nums"
+                  onClick={() => onBuyNow(product, qty)}
+                >
+                  <Zap className="h-4 w-4 fill-current" />
+                  Buy Now · ₹{product.price * qty}
+                </button>
+              )}
+              {product.mine && (
+                <div className="grid grid-cols-3 gap-2 border-t border-[#eadcd8] pt-2">
+                  <button
+                    type="button"
+                    className="min-h-[38px] !border !border-[#eadcd8] !bg-white text-xs !text-[#6e1f35] hover:!bg-[#f6e1e1]"
+                    onClick={() => onEdit?.(product)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[38px] !border !border-[#eadcd8] !bg-white text-xs !text-[#6e1f35] hover:!bg-[#f6e1e1]"
+                    onClick={() => onToggleSold?.(product)}
+                  >
+                    {product.sold ? 'Mark open' : 'Mark sold'}
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-[38px] !border !border-red-200 !bg-red-50 text-xs !text-red-800 hover:!bg-red-100"
+                    onClick={() => onDelete?.(product)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
