@@ -298,12 +298,13 @@ export async function fetchActiveMarketplaceProducts(): Promise<MarketplaceProdu
   try {
     const q = query(
       collection(db, 'marketplaceProducts'),
-      where('status', 'in', ['ACTIVE', 'SOLD']),
+      where('status', 'in', ['ACTIVE', 'SOLD', 'PENDING']),
       limit(120)
     );
     const snap = await getDocs(q);
     return snap.docs.map(d => mapProduct(d.id, d.data() as Record<string, unknown>));
-  } catch {
+  } catch (err) {
+    console.warn('Could not load marketplace products:', err);
     return [];
   }
 }
@@ -366,7 +367,7 @@ export async function saveMarketplaceProduct(input: {
         sellerUpiId: cleanSellerUpi,
         images: safeImages,
         sold: Boolean(input.sold),
-        status: input.sold ? 'SOLD' : 'PENDING',
+        status: input.sold ? 'SOLD' : 'ACTIVE',
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -388,7 +389,7 @@ export async function saveMarketplaceProduct(input: {
         contact: input.contact.trim().slice(0, 100),
         sellerUpiId: cleanSellerUpi,
         images: safeImages,
-        status: input.isAdmin ? 'ACTIVE' : 'PENDING',
+        status: input.sold ? 'SOLD' : 'ACTIVE',
         rejectionReason: '',
         sold: Boolean(input.sold),
         createdAt: serverTimestamp(),

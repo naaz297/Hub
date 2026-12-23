@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { X, Heart, ShoppingCart, Zap, MapPin, Phone, User as UserIcon, CheckCircle2 } from 'lucide-react';
+import { X, Heart, ShoppingCart, Zap, MapPin, Phone, User as UserIcon, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { Product } from '../types';
+import { computeSplit } from '../marketplaceStore';
 import { photos } from '../photo';
 
 interface ProductDetailModalProps {
   product: Product;
+  upiId?: string;
+  commissionRate?: number;
   onClose: () => void;
   onToggleWish: (p: Product) => void;
   onToggleCart: (p: Product) => void;
@@ -19,6 +22,8 @@ const off = (p: Product) =>
 
 export default function ProductDetailModal({
   product,
+  upiId = '9134579844@ptyes',
+  commissionRate = 2,
   onClose,
   onToggleWish,
   onToggleCart,
@@ -33,6 +38,13 @@ export default function ProductDetailModal({
   const [qty, setQty] = useState(1);
   const discount = off(product);
   const maxQty = Math.max(1, product.quantity);
+  const split = computeSplit(product.price * qty, commissionRate);
+  const sellerUpi = (product.sellerUpiId || '').trim();
+  const isSplitUpi = Boolean(
+    sellerUpi &&
+      sellerUpi.toLowerCase() !== upiId.toLowerCase() &&
+      split.commissionAmount > 0
+  );
 
   return (
     <div
@@ -153,6 +165,31 @@ export default function ProductDetailModal({
                   <p className="flex items-start gap-2">
                     <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#6e1f35]" />
                     <span className="min-w-0 break-words">Contact: <b>{product.contact}</b></span>
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2 rounded-2xl border border-[#eadcd8] bg-[#fdf5f2] p-3.5 text-xs text-[#463b3e]">
+                <p className="flex items-center gap-1.5 font-bold text-[#6e1f35]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  Payment Options: COD · UPI · Paytm
+                </p>
+                {isSplitUpi ? (
+                  <div className="space-y-1 tabular-nums">
+                    <p>
+                      Seller UPI ({100 - split.commissionRate}% — <b>₹{split.sellerAmount}</b>):{' '}
+                      <b className="break-all font-mono text-[#2b2628]">{sellerUpi}</b>
+                    </p>
+                    <p>
+                      CampusCart Commission ({split.commissionRate}% — <b>₹{split.commissionAmount}</b>):{' '}
+                      <b className="break-all font-mono text-[#6e1f35]">{upiId}</b>{' '}
+                      <span className="font-semibold text-amber-800">(Required to place order)</span>
+                    </p>
+                  </div>
+                ) : (
+                  <p className="tabular-nums">
+                    UPI / Paytm ID:{' '}
+                    <b className="break-all font-mono text-[#2b2628]">{sellerUpi || upiId}</b>
                   </p>
                 )}
               </div>

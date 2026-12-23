@@ -583,7 +583,15 @@ export default function App() {
             )}
           </div>
         </div>
-        <p className="mt-4 text-sm font-semibold">Made by Naaz Parweeen</p>
+        <div className="mt-6 flex flex-col items-center text-center">
+          <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#1f0d13]">
+            Designed &amp; Built by
+          </p>
+          <p className="mt-0.5 font-serif text-2xl font-bold italic tracking-wide text-[#4a0e20]">
+            Naaz Parween
+          </p>
+          <span className="mt-1.5 h-[1.5px] w-14 bg-[#4a0e20]" />
+        </div>
       </div>
     </main>
   );

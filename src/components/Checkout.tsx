@@ -848,7 +848,8 @@ export function Checkout({
                     </p>
                     <p className="text-xs text-[#5c4f52]">
                       Pay <b>₹{split.commissionAmount}</b> now to CampusCart UPI. Remaining{' '}
-                      <b>₹{split.sellerAmount}</b> cash pay to seller ({primarySellerName}) on delivery.
+                      <b>₹{split.sellerAmount}</b> cash pay to seller ({primarySellerName} ·{' '}
+                      <span className="font-mono font-semibold">{primarySellerUpi}</span>) on delivery.
                     </p>
 
                     {commQr && (
@@ -1091,6 +1092,20 @@ export function Checkout({
             <span>Order Total</span>
             <span className="text-[#6e1f35]">₹{total}</span>
           </p>
+
+          {isSplitUpi && (
+            <div className="space-y-1 rounded-xl border border-[#eadcd8] bg-[#fdf9f6] p-3 text-xs text-[#463b3e] tabular-nums">
+              <p className="font-bold text-[#6e1f35]">Payment Split (COD / UPI / Paytm)</p>
+              <p>
+                Seller ({100 - split.commissionRate}% · <b>₹{split.sellerAmount}</b>):{' '}
+                <b className="break-all font-mono">{primarySellerUpi}</b>
+              </p>
+              <p>
+                Commission ({split.commissionRate}% · <b>₹{split.commissionAmount}</b>):{' '}
+                <b className="break-all font-mono text-[#6e1f35]">{upiId}</b>
+              </p>
+            </div>
+          )}
 
           <button
             type="button"

@@ -444,12 +444,12 @@ service cloud.firestore {
       allow get: if isValidId(productId) && (
         isAdmin() ||
         (isVerified() && existing().sellerId == request.auth.uid) ||
-        (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD'))
+        (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD' || existing().status == 'PENDING'))
       );
 
       allow list: if isAdmin()
         || (isVerified() && existing().sellerId == request.auth.uid)
-        || (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD'));
+        || (isVerified() && (existing().status == 'ACTIVE' || existing().status == 'SOLD' || existing().status == 'PENDING'));
 
       allow create: if isValidId(productId)
         && isVerified()
@@ -457,7 +457,7 @@ service cloud.firestore {
         && incoming().sellerId == request.auth.uid
         && (!exists(/databases/$(database)/documents/sellerProfiles/$(request.auth.uid))
             || get(/databases/$(database)/documents/sellerProfiles/$(request.auth.uid)).data.status != 'SUSPENDED')
-        && (isAdmin() || incoming().status == 'PENDING')
+        && (isAdmin() || incoming().status == 'ACTIVE' || incoming().status == 'SOLD' || incoming().status == 'PENDING')
         && incoming().rejectionReason == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -481,8 +481,8 @@ service cloud.firestore {
             ])
             && (
               incoming().status == existing().status ||
-              (existing().status == 'ACTIVE' && incoming().status == 'SOLD') ||
-              (existing().status == 'SOLD' && incoming().status == 'ACTIVE') ||
+              incoming().status == 'ACTIVE' ||
+              incoming().status == 'SOLD' ||
               incoming().status == 'PENDING'
             )
           )

@@ -376,6 +376,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
   const [profileSaving, setProfileSaving] = useState(false);
   const [cloudProducts, setCloudProducts] = useState<MarketplaceProductRecord[]>([]);
   const [commissionRate, setCommissionRate] = useState(2);
+  const [platformUpiId, setPlatformUpiId] = useState('9134579844@ptyes');
 
   useEffect(() => {
     setProfileName(user.fullName);
@@ -384,20 +385,32 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
   }, [user.fullName, user.college, user.phone]);
 
   useEffect(() => {
+    api<{ upiId?: string }>('/upi')
+      .then(d => {
+        if (d.upiId && d.upiId.trim()) setPlatformUpiId(d.upiId.trim());
+      })
+      .catch(() => {});
+  }, []);
+
+  const refreshCloudMarketplace = (uid: string) => {
+    void Promise.all([
+      fetchActiveMarketplaceProducts(),
+      fetchMySellerProducts(uid).catch(() => [] as MarketplaceProductRecord[]),
+      fetchCommissionRate(),
+    ]).then(([activeList, mineList, rate]) => {
+      const merged = [...mineList, ...activeList];
+      setCloudProducts(merged);
+      setCommissionRate(rate);
+      setItems(buildCloudProducts(loadCloudBag(uid), merged, uid));
+    });
+  };
+
+  useEffect(() => {
     if (user.firebaseUid) {
       const uid = user.firebaseUid;
       const bag = loadCloudBag(uid);
       setItems(buildCloudProducts(bag, [], uid));
-      void Promise.all([
-        fetchActiveMarketplaceProducts(),
-        fetchMySellerProducts(uid).catch(() => [] as MarketplaceProductRecord[]),
-        fetchCommissionRate(),
-      ]).then(([activeList, mineList, rate]) => {
-        const merged = [...mineList, ...activeList];
-        setCloudProducts(merged);
-        setCommissionRate(rate);
-        setItems(buildCloudProducts(loadCloudBag(uid), merged, uid));
-      });
+      refreshCloudMarketplace(uid);
       return;
     }
     api<Product[]>('/products')
@@ -486,6 +499,9 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
     setBuyQuantities(qtyMap);
     setPage(p);
     setMsg('');
+    if (p === 'buy' && user.firebaseUid) {
+      refreshCloudMarketplace(user.firebaseUid);
+    }
     if (p !== 'sell') {
       setForm(blankForm(user.college));
     } else if (user.firebaseUid && !form.id && !form.sellerUpiId) {
@@ -575,7 +591,11 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
     if (user.firebaseUid) {
       const uid = user.firebaseUid;
       try {
-        const sellerProfile = await fetchMySellerProfile(uid);
+        const [sellerProfile, paymentAcct] = await Promise.all([
+          fetchMySellerProfile(uid),
+          cleanSellerUpi ? Promise.resolve(null) : fetchMyPaymentAccount(uid),
+        ]);
+        const effectiveSellerUpi = cleanSellerUpi || paymentAcct?.upiId?.trim() || '';
         const savedRecord = await saveMarketplaceProduct({
           existingDocId: form.cloudDocId,
           numericId: form.id,
@@ -592,7 +612,7 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
           quantity: Math.max(1, Number(form.quantity) || 1),
           college: form.college.trim() || user.college,
           contact: form.contact.trim(),
-          sellerUpiId: cleanSellerUpi || undefined,
+          sellerUpiId: effectiveSellerUpi || undefined,
           images: form.images,
           sold: form.sold,
           isAdmin: showAdmin,
@@ -603,12 +623,8 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
         ];
         setCloudProducts(nextCloud);
         setItems(buildCloudProducts(loadCloudBag(uid), nextCloud, uid));
-        go('me');
-        setMsg(
-          showAdmin
-            ? 'Listing published and live on CampusCart!'
-            : 'Listing submitted! Status: Pending admin approval.'
-        );
+        go('buy');
+        setMsg('Listing published and live for all buyers on CampusCart!');
         return;
       } catch (err) {
         setMsg(err instanceof Error ? err.message : 'Could not save listing to cloud marketplace.');
@@ -1272,8 +1288,14 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
         })()}
       </main>
 
-      <footer className="hidden border-t border-[#eadcd8] bg-white/70 py-4 text-center text-xs font-medium text-[#6b5c60] md:block">
-        CampusCart · Made by Naaz Parweeen
+      <footer className={`px-4 pt-6 text-center ${page === 'checkout' ? 'pb-8' : 'pb-24 md:pb-8'}`}>
+        <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#1f0d13]">
+          Designed &amp; Built by
+        </p>
+        <p className="mt-0.5 font-serif text-2xl font-bold italic tracking-wide text-[#4a0e20]">
+          Naaz Parween
+        </p>
+        <span className="mx-auto mt-1.5 block h-[1.5px] w-14 bg-[#4a0e20]" />
       </footer>
 
       {/* Mobile Bottom Tab Bar (hidden on desktop and during checkout) */}
@@ -1314,6 +1336,8 @@ export default function Shop({ user, onUserChange, logout }: ShopProps) {
       {detailProduct && (
         <ProductDetailModal
           product={detailProduct}
+          upiId={platformUpiId}
+          commissionRate={commissionRate}
           onClose={() => setDetailProduct(null)}
           onToggleWish={p => act('/wish/' + p.id, p.wished ? 'DELETE' : 'POST')}
           onToggleCart={p => act('/cart/' + p.id, p.inCart ? 'DELETE' : 'POST')}
