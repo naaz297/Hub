@@ -18,7 +18,7 @@ Made by Naaz Parween.
    - `SMTP_USER` = your Gmail address
    - `SMTP_PASSWORD` = your Gmail **App Password**
    - `MAIL_FROM` = your Gmail address
-   - `UPI_ID` = `9134579844@ptyes`
+   - `UPI_ID` = `********44@ptyes`
    - `SESSION_SECRET` = any long random string
 5. Click **Deploy site** — you will get your own clean `https://<your-site>.netlify.app` live link with zero extra servers needed.
 
